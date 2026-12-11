@@ -1,3 +1,4 @@
+import {RequestReservation} from './StockRequests'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { api, newId } from '../api'
 import { Empty, ErrorBox, Field, Flag, Id, Loading, SeverityBadge, StateBadge, useAreaName, useLoad, UserText } from '../components'
@@ -5,7 +6,7 @@ import { useI18n } from '../i18n'
 import type { Area, IncidentDetail as Detail, Item, Me, NeedRow, Org, VolunteerRow, WarehouseRow } from '../types'
 
 const SEVERITIES = ['critical', 'high', 'normal'] as const
-const SKILLS = ['delivery', 'driving', 'first_aid', 'medical', 'assessment', 'repair', 'childcare']
+const SKILLS = ['delivery', 'driving', 'first_aid', 'medical', 'assessment', 'repair', 'childcare', 'rescue']
 const CATEGORIES = ['water', 'food', 'shelter', 'health', 'hygiene', 'clothing', 'transport', 'education', 'livelihood', 'other']
 
 /** While a form is dirty, keep the version the edit started from so conflicts are detected. */
@@ -108,6 +109,7 @@ export default function IncidentDetail({ id, me }: { id: string; me: Me }) {
         <div className="card">
           <h2>{t('det.original')}</h2>
           <UserText text={d.original_text} />
+          {d.accessibility && <p>{t('field.accessibility')} · <bdi>{d.accessibility}</bdi></p>}
           <dl className="meta">
             <dt>{t('inbox.col.source')}</dt>
             <dd>{t(`src.${d.source}`)}</dd>
@@ -330,6 +332,7 @@ function NeedsSection({ d, items, warehouses, closed, onDone }: { d: Detail; ite
           </tbody>
         </table>
       </div>
+      {!closed && <RequestReservation needs={d.needs}/>}
       {d.reservations.length > 0 && <Reservations d={d} onDone={onDone} />}
       {!closed && <AddNeed incidentId={d.id} items={items} onDone={onDone} itemName={itemName} />}
     </div>
@@ -647,11 +650,13 @@ function AddNeed({ incidentId, items, onDone, itemName }: { incidentId: string; 
 function TasksSection({ d, closed, onDone }: { d: Detail; closed: boolean; onDone: () => void }) {
   const { t, fmtTime } = useI18n()
   const [skill, setSkill] = useState('delivery')
+  const [proposalId,setProposalId]=useState(''),[role,setRole]=useState('primary'),[needId,setNeedId]=useState('')
+  const proposal=d.tasks.find(x=>x.id===proposalId && x.state==='proposed')
   const [reason, setReason] = useState('')
-  const assignmentKey = useMemo(newId,[d.id,d.version,skill,reason])
+  const assignmentKey = useMemo(newId,[d.id,d.version,skill,reason,proposalId,role,needId])
   const vols = useLoad((s) => api.get<VolunteerRow[]>('/volunteers', { incident_id: d.id, skill }, s), [d.id, skill, d.version])
   const m = useMutation(() => {
-    setReason('')
+    setReason('');setProposalId('')
     onDone()
     vols.reload()
   })
@@ -669,12 +674,18 @@ function TasksSection({ d, closed, onDone }: { d: Detail; closed: boolean; onDon
         <ul className="tasks">
           {d.tasks.map((x) => (
             <li key={x.id}>
-              <strong>{x.assignee_name}</strong> · {x.role} · {x.skill} · <span className={`badge task-${x.state}`}>{t(`task.${x.state}`)}</span> · <Id>{fmtTime(x.updated_at)}</Id>
+              <strong>{x.assignee_name??t('task.proposed')}</strong> · {x.role} · {x.skill} · <span className={`badge task-${x.state}`}>{t(`task.${x.state}`)}</span> · <Id>{fmtTime(x.updated_at)}</Id>
               {x.reason && (
                 <div className="small muted">
                   {t('common.reason')}: <UserText as="span" text={x.reason} />
                 </div>
               )}
+              {!closed && ['proposed','assigned','accepted','in_progress','reassign_requested'].includes(x.state) &&
+                <details><summary>{t('task.cancelMission')}</summary><form onSubmit={e=>{
+                  e.preventDefault();const note=new FormData(e.currentTarget).get('reason')
+                  if(window.confirm(t('perm.confirm'))) m.run(()=>api.post(`/incidents/${d.id}/missions/${x.id}/cancel`,{expected_version:x.version,reason:note}))
+                }}><Field label={t('common.reason')}><input name="reason" required maxLength={300}/></Field>
+                  <button className="danger" disabled={m.busy}>{t('task.cancelMission')}</button></form></details>}
               {x.outcome && (
                 <div className="small">
                   {t('det.outcome')}: <UserText as="span" text={x.outcome} />
@@ -688,16 +699,24 @@ function TasksSection({ d, closed, onDone }: { d: Detail; closed: boolean; onDon
         <>
           <h3>{t('det.assign')}</h3>
           <div className="grid4">
+            <Field label={t('task.proposal')}><select value={proposal?.id??''} onChange={e=>{
+              const next=d.tasks.find(x=>x.id===e.target.value);setProposalId(e.target.value)
+              if(next){setSkill(next.skill);setRole(next.role);setNeedId(next.need_id??'')}
+            }}><option value="">—</option>{d.tasks.filter(x=>x.state==='proposed').map(x=><option key={x.id} value={x.id}>{x.reason} · {t('skill.'+x.skill)}</option>)}</select></Field>
+            <Field label={t('perm.role')}><select disabled={!!proposal} value={role} onChange={e=>setRole(e.target.value)}>
+              <option value="primary">{t('task.primary')}</option><option value="support">{t('task.support')}</option></select></Field>
+            <Field label={t('req.label')}><select value={needId} disabled={!!proposal} onChange={e=>setNeedId(e.target.value)}><option value="">—</option>
+              {d.needs.map(n=><option value={n.id} key={n.id}>{n.original_label}</option>)}</select></Field>
             <Field label={t('det.assign.skill')}>
-              <select value={skill} onChange={(e) => setSkill(e.target.value)}>
+              <select disabled={!!proposal} value={skill} onChange={(e) => setSkill(e.target.value)}>
                 {SKILLS.map((s) => (
                   <option key={s} value={s}>
-                    {s}
+                    {t('skill.'+s,s)}
                   </option>
                 ))}
               </select>
             </Field>
-            {activePrimary && (
+            {(
               <Field label={t('det.assign.reason')}>
                 <input
                   dir="auto"
@@ -711,6 +730,8 @@ function TasksSection({ d, closed, onDone }: { d: Detail; closed: boolean; onDon
               </Field>
             )}
           </div>
+          {!proposal && <button className="secondary" disabled={m.busy||!reason.trim()} onClick={()=>m.run(()=>api.post(
+            `/incidents/${d.id}/mission-proposals`,{expected_version:base,skill,role,need_id:needId||null,reason}))}>{t('task.propose')}</button>}
           <ul className="volunteers">
             {(vols.data ?? []).map((v) => (
               <li key={v.id} className={v.eligible ? 'eligible' : 'ineligible'}>
@@ -723,9 +744,9 @@ function TasksSection({ d, closed, onDone }: { d: Detail; closed: boolean; onDon
                 {v.eligible ? (
                   <button
                     type="button"
-                    disabled={m.busy || (!!activePrimary && !reason.trim())}
+                    disabled={m.busy || (!!activePrimary && role==='primary' && !reason.trim())}
                     onClick={() =>
-                      m.run(() => api.post(`/incidents/${d.id}/assign`, { expected_version: base, volunteer_id: v.id, skill, reason: reason || null }, {idempotencyKey: assignmentKey + v.id}))
+                      m.run(() => api.post(`/incidents/${d.id}/assign`, { expected_version: base, volunteer_id: v.id, skill, role, proposal_id:proposal?.id, need_id:needId||null, reason: reason || null }, {idempotencyKey: assignmentKey + v.id}))
                     }
                   >
                     {t('det.assign.submit')}

@@ -4,9 +4,9 @@ import { Empty, ErrorBox, Field, Id, Loading, useAreaName, useLoad, UserText } f
 import { useI18n } from '../i18n'
 import type { Item, PlanSide, PlanView, VolunteerRow, WarehouseRow } from '../types'
 
-export default function Resources() {
+export default function Resources({canManageStock}:{canManageStock:boolean}) {
   const { t, lang } = useI18n()
-  const whs = useLoad((s) => api.get<WarehouseRow[]>('/warehouses', undefined, s), [], 15000)
+  const whs = useLoad((s) => canManageStock?api.get<WarehouseRow[]>('/warehouses', undefined, s):Promise.resolve([]), [canManageStock], 15000)
   const vols = useLoad((s) => api.get<VolunteerRow[]>('/volunteers', undefined, s), [])
   const items = useLoad((s) => api.get<Item[]>('/items', undefined, s), [])
   const [verifyErr, setVerifyErr] = useState<unknown>(null)
@@ -21,7 +21,7 @@ export default function Resources() {
         </button>
       </header>
 
-      <PlanPanel items={items.data ?? []} itemName={itemName} onApproved={whs.reload} />
+      {canManageStock && <><PlanPanel items={items.data ?? []} itemName={itemName} onApproved={whs.reload} />
 
       <div className="card">
         <h2>{t('res.stock')}</h2>
@@ -79,7 +79,7 @@ export default function Resources() {
             </article>
           ))}
         </div>
-      </div>
+      </div></>}
 
       <div className="card">
         <h2>{t('res.volunteers')}</h2>
@@ -111,9 +111,9 @@ export default function Resources() {
                   <td>{v.position.status==='shared' ? <Id>{v.position.lat}, {v.position.lon} · {new Date(v.position.at!).toLocaleTimeString()}</Id> : t('vol.'+v.position.status)}</td>
                   <td>
                     {v.skills.map((s) => (
-                      <span key={t('skill.'+s.skill,s.skill)} className={`chip ${s.verified ? 'ok' : ''}`}>
+                      <span key={s.skill} className={`chip ${s.verified ? 'ok' : ''}`}>
                         {s.verified ? '✓ ' : ''}
-                        {s.skill}
+                        {t('skill.'+s.skill,s.skill)} {s.qualification_ref && <bdi>{s.qualification_ref}</bdi>}
                         {!s.verified && (
                           <button
                             type="button"

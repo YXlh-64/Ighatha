@@ -58,7 +58,7 @@ def transfer_view(row):
 
 def transfers(db, p):
     p.require_stock()
-    sites = select(Warehouse.id).where(Warehouse.org_id.in_(p.stock_orgs))
+    sites = select(Warehouse.id).where(Warehouse.id.in_(p.warehouse_ids))
     return [
         transfer_view(t)
         for t in db.scalars(
@@ -72,13 +72,15 @@ def transfers(db, p):
 
 def request_transfer(db, p, data, key):
     src, dest = site(db, data.source_wh), site(db, data.destination_wh)
-    p.require_stock(dest.org_id)
+    if not p.warehouse_ids.intersection([src.id,dest.id]):
+        raise not_found("managed warehouse")
     if src.id == dest.id or not db.get(Item, data.item_id):
         raise invalid("Select distinct warehouses and a catalogued item.")
 
     def apply():
         row = Transfer(
-            source_wh=src.id, destination_wh=dest.id, item_id=data.item_id, requested=data.quantity
+            source_wh=src.id, destination_wh=dest.id, item_id=data.item_id, requested=data.quantity,
+            state="requested" if dest.id in p.warehouse_ids else "awaiting_destination"
         )
         db.add(row)
         db.flush()
@@ -93,17 +95,25 @@ def progress_transfer(db, p, tid, action, data, key):
     if not row:
         raise not_found("transfer")
     src, dest = site(db, row.source_wh), site(db, row.destination_wh)
-    if action == "cancel":
-        if not p.stock_orgs.intersection([src.org_id, dest.org_id]):
+    if action in ("cancel", "reject"):
+        if not p.warehouse_ids.intersection([src.id, dest.id]):
             raise not_found("transfer")
     else:
-        p.require_stock(dest.org_id if action in ("receive", "loss") else src.org_id)
+        p.require_stock(dest.id if action in ("receive", "loss","endorse") else src.id)
 
     def apply():
         check_version(row, data.expected_version)
         n = data.quantity
         movement = None
-        if action == "approve":
+        if action == "endorse":
+            if row.state != "awaiting_destination":
+                raise conflict("invalid_transfer", "Destination approval is not pending.")
+            row.state = "requested"
+        elif action == "reject":
+            if row.state not in ("requested","awaiting_destination") or not data.reason.strip():
+                raise invalid("Reject a pending proposal with a reason.")
+            row.state = "rejected"
+        elif action == "approve":
             if row.state != "requested" or n is None or n > row.requested:
                 raise conflict("invalid_transfer", "Check the requested quantity and state.")
             lot = db.get(Lot, data.lot_id, with_for_update=True) if data.lot_id else None
@@ -115,7 +125,7 @@ def progress_transfer(db, p, tid, action, data, key):
             row.lot_id, row.approved, row.state = lot.id, n, "reserved"
             movement = "reserve"
         elif action == "cancel":
-            if row.state not in ("requested", "reserved"):
+            if row.state not in ("requested","awaiting_destination", "reserved"):
                 raise conflict("already_dispatched", "Only an undispatched transfer can be cancelled.")
             if row.lot_id:
                 lot = db.get(Lot, row.lot_id, with_for_update=True)
@@ -207,18 +217,18 @@ def custody_action(db, p, res_id, task_id, action, data, key, cid=None):
     lot = db.get(Lot, res0.lot_id, with_for_update=True)
     res = db.get(Reservation, res_id, with_for_update=True)
     task = db.get(Task, task_id, with_for_update=True)
-    is_assignee = p.volunteer_id == task.assignee_id
+    is_assignee = p.volunteer_id is not None and p.volunteer_id == task.assignee_id
     if not is_assignee:
         require_incident_coordinator(db, p, inc)
-        p.require_stock(site(db, lot.warehouse_id).org_id)
+        p.require_stock(lot.warehouse_id)
 
     def apply():
         n = data.quantity
-        if action != "return" and (
+        if action not in ("return", "loss") and (
             inc.cancellation_status != "none" or task.state not in ("accepted", "in_progress")
         ):
             raise conflict("task_not_active", "The assignment requires review.")
-        if action != "return" and (lot.quarantined or (lot.expires_at and lot.expires_at <= utcnow())):
+        if action not in ("return", "loss") and (lot.quarantined or (lot.expires_at and lot.expires_at <= utcnow())):
             raise conflict("batch_unusable", "Batch is quarantined or expired.")
         if action == "issue":
             check_version(res, data.expected_version)
@@ -247,7 +257,7 @@ def custody_action(db, p, res_id, task_id, action, data, key, cid=None):
             if not entry or entry.task_id != task.id or entry.reservation_id != res.id:
                 raise not_found("custody")
             check_version(entry, data.expected_version)
-            if n > entry.issued - entry.delivered - entry.returned:
+            if n > entry.issued - entry.delivered - entry.returned - entry.lost:
                 raise conflict("insufficient_custody", "Insufficient remaining custody.")
             if action == "deliver":
                 remaining = quantities_for(db, [need])[need.id].still_needed
@@ -270,6 +280,10 @@ def custody_action(db, p, res_id, task_id, action, data, key, cid=None):
                     bump(task)
                 if inc.state in ("ASSIGNED", "ACCEPTED"):
                     inc.state = "IN_PROGRESS"
+            elif action == "loss":
+                if not data.reason.strip():
+                    raise invalid("Document the loss of dispatched goods.")
+                entry.lost += n
             else:
                 if not data.reason.strip():
                     raise invalid("Document the reason for return.")
@@ -313,7 +327,7 @@ def custody_action(db, p, res_id, task_id, action, data, key, cid=None):
             "issued": entry.issued,
             "delivered": entry.delivered,
             "returned": entry.returned,
-            "remaining": entry.issued - entry.delivered - entry.returned,
+            "remaining": entry.issued - entry.delivered - entry.returned - entry.lost,
             "version": entry.version,
         }
 
@@ -341,7 +355,7 @@ def reverse_delivery(db, p, delivery_id, data, key):
     require_incident_coordinator(db, p, inc)
     need = db.get(Need, original.need_id, with_for_update=True)
     res = db.get(Reservation, original.reservation_id)
-    p.require_stock(site(db, db.get(Lot, res.lot_id).warehouse_id).org_id)
+    p.require_stock(db.get(Lot, res.lot_id).warehouse_id)
 
     def apply():
         check_version(need, data.expected_version)

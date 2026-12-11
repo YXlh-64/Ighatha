@@ -17,6 +17,10 @@ class Settings:
             "DATABASE_URL", "postgresql+psycopg://relief:relief@localhost:5432/relief"
         )
     )
+    migration_database_url: str = field(default_factory=lambda: _env("MIGRATION_DATABASE_URL"))
+    migrate_on_start: bool = field(default_factory=lambda: _env("MIGRATE_ON_START", "true").lower() == "true")
+    allowed_origins: tuple[str, ...] = field(default_factory=lambda: tuple(
+        part.strip() for part in _env("ALLOWED_FRONTEND_ORIGINS").split(",") if part.strip()))
     session_secret: str = field(default_factory=lambda: _env("SESSION_SECRET", "dev-only-secret"))
     session_hours: int = field(default_factory=lambda: int(_env("SESSION_HOURS", "12")))
     secure_cookies: bool = field(
@@ -41,6 +45,20 @@ class Settings:
     rate_limit_enabled: bool = field(
         default_factory=lambda: _env("RATE_LIMIT_ENABLED", "true").lower() == "true"
     )
+
+    def validate_server(self):
+        from urllib.parse import urlsplit
+        for origin in self.allowed_origins:
+            parts = urlsplit(origin)
+            if parts.scheme not in ("https","http") or not parts.netloc or parts.path or parts.query or parts.fragment or parts.username or "*" in origin:
+                raise ValueError("Use exact frontend origins in ALLOWED_FRONTEND_ORIGINS.")
+        if self.app_mode in ("production", "staging"):
+            if len(self.session_secret) < 32 or not self.secure_cookies:
+                raise ValueError("Hosted modes require a strong SESSION_SECRET and SECURE_COOKIES=true.")
+
+    @property
+    def migration_url(self):
+        return self.migration_database_url or self.database_url
 
     # Business limits (prototype decisions).
     max_text_chars: int = 4000

@@ -7,6 +7,8 @@ export interface Me {
   login: string
   display_name: string
   roles: string[]
+  field_orgs: string[]
+  volunteer_status: string | null
   coordinator_orgs: string[]
   volunteer_id: string | null
   csrf_token: string
@@ -30,6 +32,7 @@ export interface Item {
 export interface Org {
   id: string
   name: string
+  status?: string
   approved: boolean
   is_default_intake?: boolean
 }
@@ -86,8 +89,8 @@ export interface NeedRow {
 
 export interface TaskRow {
   id: string
-  assignee_id: string
-  assignee_name: string
+  assignee_id: string | null
+  assignee_name: string | null
   role: string
   kind: string
   skill: string
@@ -124,6 +127,7 @@ export interface IncidentDetail {
   source: string
   type: string
   state: string
+  accessibility?:string|null
   original_text?: string
   reported_condition?: string | null
   reported_severity?: Severity | null
@@ -167,7 +171,7 @@ export interface VolunteerRow {
   available: boolean
   capacity: number
   active_tasks: number
-  skills: { skill: string; verified: boolean }[]
+  skills: { skill: string; verified: boolean; qualification_ref?:string }[]
   eligible: boolean
   ineligible_reasons: string[]
   version: number
@@ -186,6 +190,12 @@ export interface LotRow {
 }
 
 export interface WarehouseRow {
+  capacity_note:string|null
+  operational_status:string
+  address:string|null
+  latitude:number|null
+  longitude:number|null
+  version:number
   id: string
   name: string
   org: string
@@ -259,6 +269,11 @@ export interface MyTask {
     public_ref: string
     state: string
     severity: Severity | null
+    condition:string|null
+    latitude:number|null
+    longitude:number|null
+    accuracy:number|null
+    fix_at:string|null
     landmark: string | null
     area: { name: string; name_ar: string } | null
     cancellation_status: string
@@ -270,6 +285,8 @@ export interface MyTask {
 
 export interface Analytics {
   available_volunteers: number
+  registered_households: number
+  reached_households: number
   verified_households: number
   unreached_households: number
   inventory: {item: string; item_ar: string; unit: string; available: number; reserved: number; expired: number; quarantined: number; expires_soon: number; in_transit: number}[]

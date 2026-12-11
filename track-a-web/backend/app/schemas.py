@@ -46,7 +46,7 @@ class SignupIn(Strict):
     login: str = Field(min_length=3, max_length=80, pattern=r"^[a-zA-Z0-9._-]+$")
     display_name: str = Field(min_length=1, max_length=120)
     password: str = Field(min_length=10, max_length=200)
-    org_id: uuid.UUID
+    org_id: uuid.UUID | None = None
 
 
 class MeOut(BaseModel):
@@ -54,6 +54,8 @@ class MeOut(BaseModel):
     login: str
     display_name: str
     roles: list[str]
+    field_orgs: list[uuid.UUID]
+    volunteer_status: str | None
     coordinator_orgs: list[uuid.UUID]
     volunteer_id: uuid.UUID | None
     csrf_token: str
@@ -90,7 +92,18 @@ class IntakeIn(Strict):
     needs: list[NeedLineIn] = Field(default_factory=list, max_length=20)
 
 
+class ObservationFix(Strict):
+    lat: float = Field(ge=-90, le=90)
+    lon: float = Field(ge=-180, le=180)
+    accuracy_m: float | None = Field(default=None, ge=0, le=100000)
+    observed_at: AwareDatetime
+
+
 class FieldAssessmentIn(Strict):
+    fix: ObservationFix | None = None
+    accessibility: str | None = Field(None, max_length=200)
+    org_id: uuid.UUID | None = None
+    family_id: uuid.UUID | None = None
     submission_id: uuid.UUID
     text: str = Field(default="", max_length=4000)
     area_id: uuid.UUID
@@ -121,6 +134,7 @@ class TriageIn(Strict):
 
 
 class AssignIn(Strict):
+    proposal_id: uuid.UUID | None = None
     expected_version: int
     volunteer_id: uuid.UUID
     skill: str = Field(default="delivery", min_length=1, max_length=40)
@@ -158,6 +172,8 @@ class NeedPatchIn(Strict):
 
 
 class FamilyIn(Strict):
+    contact: str | None = Field(None, max_length=160)
+    support: str | None = Field(None, max_length=300)
     opaque_ref: str = Field(default_factory=lambda: "HH-" + uuid.uuid4().hex[:16], min_length=3, max_length=40)
     household_size: int | None = Field(default=None, gt=0, le=200)
     area_id: uuid.UUID | None = None
@@ -215,6 +231,8 @@ class StockMovementIn(Strict):
 
 
 class VolunteerPatchIn(Strict):
+    contact: str | None = Field(default=None,max_length=160)
+    experience: str | None = Field(default=None,max_length=300)
     available_from: AwareDatetime | None = None
     available_until: AwareDatetime | None = None
     expected_version: int
@@ -225,7 +243,7 @@ class VolunteerPatchIn(Strict):
 
 class TaskTransitionIn(Strict):
     expected_version: int
-    action: Literal["accept", "decline", "start", "complete", "request_reassignment"]
+    action: Literal["accept", "decline", "start", "complete", "request_reassignment", "progress", "fail"]
     reason: str | None = Field(default=None, max_length=300)
     outcome: str | None = Field(default=None, max_length=2000)
 
@@ -341,6 +359,8 @@ class DashboardSummary(BaseModel):
     linked_households: int
     unassessed_areas: list[UnassessedArea]
     available_volunteers: int
+    registered_households: int
+    reached_households: int
     verified_households: int
     unreached_households: int
     inventory: list[InventoryTotal]

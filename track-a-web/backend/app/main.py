@@ -12,7 +12,7 @@ from fastapi.staticfiles import StaticFiles
 from sqlalchemy.exc import IntegrityError, OperationalError
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
-from .api import public, teams, households, logistics, review
+from .api import public, teams, households, logistics, review, donations, operations
 from .api import admin
 from .api import coordination
 from .config import get_settings
@@ -36,6 +36,7 @@ def _error(status: int, code: str, message: str, cid: str, field_errors=None, ex
 
 
 def create_app() -> FastAPI:
+    get_settings().validate_server()
     app = FastAPI(
         title="Connected Relief API",
         version="1.0.0",
@@ -43,6 +44,12 @@ def create_app() -> FastAPI:
         docs_url=None,  # Swagger UI loads remote assets; the OpenAPI JSON is served locally instead.
         redoc_url=None,
     )
+
+    if get_settings().allowed_origins:
+        from fastapi.middleware.cors import CORSMiddleware
+        app.add_middleware(CORSMiddleware, allow_origins=list(get_settings().allowed_origins),
+                           allow_credentials=True, allow_methods=["GET","POST","PATCH","PUT"],
+                           allow_headers=["Content-Type","X-CSRF-Token","Idempotency-Key"])
 
     @app.middleware("http")
     async def correlation_and_headers(request: Request, call_next):
@@ -97,6 +104,8 @@ def create_app() -> FastAPI:
         return _error(500, "internal_error", "Something went wrong. Your input was not lost; retry.",
                       cid(request))
 
+    app.include_router(operations.router, prefix="/api/v1")
+    app.include_router(donations.router, prefix="/api/v1")
     app.include_router(review.router, prefix="/api/v1")
     app.include_router(households.router, prefix="/api/v1")
     app.include_router(logistics.router, prefix="/api/v1")
@@ -114,8 +123,8 @@ def create_app() -> FastAPI:
     async def spa(path: str):
         if path.startswith("api/"):
             raise AppError(404, "not_found", "unknown API route")
-        candidate = os.path.normpath(os.path.join(static_dir, path))
-        if path and candidate.startswith(os.path.normpath(static_dir)) and os.path.isfile(candidate):
+        candidate = os.path.realpath(os.path.join(static_dir, path))
+        if path and os.path.commonpath([os.path.realpath(static_dir), candidate]) == os.path.realpath(static_dir) and os.path.isfile(candidate):
             return FileResponse(candidate)
         if os.path.isfile(index):
             return FileResponse(index, headers={"Cache-Control": "no-cache"})

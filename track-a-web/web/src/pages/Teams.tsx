@@ -4,10 +4,7 @@ import { Empty, ErrorBox, Field, Loading, useLoad } from '../components'
 import { useI18n } from '../i18n'
 import type { Area, Me, Org } from '../types'
 
-type Roster = {
-  teams: { id: string; name: string; members: string[] }[]
-  members: { id: string; name: string; role: string; status: string }[]
-}
+import { MemberPermissions, type Roster } from './MemberPermissions'
 
 export default function Teams({ me }: { me: Me }) {
   const { t } = useI18n()
@@ -55,6 +52,10 @@ export default function Teams({ me }: { me: Me }) {
         {m.status==='pending' && m.role==='volunteer' && <button disabled={busy} onClick={()=>void save(async()=>{
           const r=await api.post<{token:string}>(`/organizations/${org}/members/${m.id}/invite`);setInvitation(r.token)
         })}>{t('join.invite')}</button>}
+        {m.status==='approved' && m.user_id!==me.user_id && <MemberPermissions org={org} member={m} sites={roster.data?.warehouses??[]} onSaved={roster.reload}/>}
+        {m.user_id!==me.user_id && m.role!=='coordinator' && m.status!=='revoked' && <button className="secondary" disabled={busy} onClick={()=>{
+          if(window.confirm(t('perm.confirm'))) void save(()=>api.post(`/organizations/${org}/members/${m.id}/revoke`))
+        }}>{t('perm.revoke')}</button>}
         {current && m.status==='approved' && (current.members.includes(m.id) ? <span>{t('teams.inTeam')}</span> :
           <button disabled={busy} onClick={()=>void save(()=>request('PUT',`/teams/${team}/members/${m.id}`))}>{t('teams.add')}</button>)}
       </li>)}</ul>

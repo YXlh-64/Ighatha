@@ -1,8 +1,9 @@
+import Geography from './Geography'
 import { useState } from 'react'
 import { api } from '../api'
 import { Empty, ErrorBox, Field, Id, Loading, useLoad } from '../components'
 import { useI18n } from '../i18n'
-import type { Analytics } from '../types'
+import type { Analytics, Me, Area, Org } from '../types'
 
 function Stat({ label, value, href }: { label: string; value: number; href?: string }) {
   const body = (
@@ -22,7 +23,7 @@ function Stat({ label, value, href }: { label: string; value: number; href?: str
   )
 }
 
-export default function Coverage() {
+export default function Coverage({me}:{me:Me}) {
   const { t, lang, fmtTime } = useI18n()
   const [hours, setHours] = useState('')
   const a = useLoad((s) => api.get<Analytics>('/dashboard/summary', hours ? {hours} : undefined, s), [hours], 10000)
@@ -41,6 +42,8 @@ export default function Coverage() {
       <Field label={t('cov.window')}><select value={hours} onChange={e => setHours(e.target.value)}>
         <option value="">{t('cov.allTime')}</option><option value="24">{t('cov.day')}</option><option value="168">{t('cov.week')}</option>
       </select></Field>
+      <Geography/>
+      <OperationsReport me={me} hours={hours}/>
       <div className="stats">
         <Stat label={t('cov.incidents')} value={d.distinct_incidents} href="#/inbox" />
         <Stat label={t('cov.open')} value={d.open_incidents} href="#/inbox?state=OPEN" />
@@ -56,6 +59,8 @@ export default function Coverage() {
       <h2>{t('cov.resourcesNow')}</h2>
       <div className="stats">
         <Stat label={t('cov.availableVol')} value={d.available_volunteers} />
+        <Stat label={t('cov.registeredHH')} value={d.registered_households} />
+        <Stat label={t('cov.reachedHH')} value={d.reached_households} />
         <Stat label={t('cov.verifiedHH')} value={d.verified_households} />
         <Stat label={t('cov.unreachedHH')} value={d.unreached_households} />
       </div>
@@ -141,4 +146,27 @@ export default function Coverage() {
       </div>
     </section>
   )
+}
+
+
+type Operations={sos:number;critical:number;unassigned:number;active_missions:number;completed_missions:number;assigned_volunteers:number;
+  response_minutes:number|null;delivery_minutes:number|null;pending_transfers:number;stocked_offers:number;received:{item:string;item_ar:string;unit:string;received:number;accepted:number}[]}
+function OperationsReport({me,hours}:{me:Me;hours:string}) {
+  const {t,lang}=useI18n()
+  const [org,setOrg]=useState(''),[area,setArea]=useState(''),[category,setCategory]=useState('')
+  const orgs=useLoad(s=>api.get<Org[]>('/organizations',undefined,s),[])
+  const areas=useLoad(s=>api.get<Area[]>('/areas',undefined,s),[])
+  const report=useLoad(s=>api.get<Operations>('/dashboard/operations',{org_id:org||undefined,area_id:area||undefined,
+    category:category||undefined,hours:Number(hours)||undefined},s),[org,area,category,hours],15000)
+  return <div className="card"><h2>{t('op.title')}</h2><div className="cols">
+    <Field label={t('admin.orgs')}><select value={org} onChange={e=>setOrg(e.target.value)}><option value="">—</option>{orgs.data?.filter(o=>me.coordinator_orgs.includes(o.id)).map(o=><option key={o.id} value={o.id}>{o.name}</option>)}</select></Field>
+    <Field label={t('req.area')}><select value={area} onChange={e=>setArea(e.target.value)}><option value="">—</option>{areas.data?.map(a=><option key={a.id} value={a.id}>{lang==='ar'?a.name_ar:a.name}</option>)}</select></Field>
+    <Field label={t('req.category')}><select value={category} onChange={e=>setCategory(e.target.value)}><option value="">—</option>
+      {['water','food','shelter','health','hygiene','clothing','transport','education','livelihood','other'].map(c=><option value={c} key={c}>{t('cat.'+c)}</option>)}</select></Field></div>
+    <ErrorBox error={report.error||areas.error||orgs.error} onRetry={report.reload}/>
+    {report.data && <><dl className="stats">{(['sos','critical','unassigned','active_missions','completed_missions','assigned_volunteers',
+      'response_minutes','delivery_minutes','pending_transfers','stocked_offers'] as const).map(k=><div key={k}><dt>{t('op.'+k)}</dt><dd>{report.data![k]??'—'}</dd></div>)}</dl>
+      <h3>{t('op.donations')}</h3>{report.data.received.length===0?<Empty/>:<ul>{report.data.received.map(r=><li key={r.item+r.unit}>
+        {lang==='ar'?r.item_ar:r.item} · {t('con.received')} {r.received} · {t('con.acceptedQty')} {r.accepted} {t('unit.'+r.unit,r.unit)}</li>)}</ul>}</>}
+  </div>
 }

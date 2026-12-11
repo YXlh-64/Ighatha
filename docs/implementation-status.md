@@ -149,6 +149,70 @@ Android 1.3 adds a build-time HTTPS gateway origin. The live Android/PostgreSQL 
 
 - The integration uses manual triage, assignment, stock and transfer operations. Existing optional planning and language-preview code from Track A remains separate. The native launcher runs with inference off.
 - The local implementation serves one organization group per gateway deployment. Distribute matching public Android assets and protect the gateway credential. Staff access is session-based, revocable and scoped on each request. See [wire and retention details](mesh-wire-contract.md).
-- Each transfer and receipt line uses the catalogue’s integer canonical unit. A multi-item shipment uses one transfer per item. There is no fractional-unit conversion. Stock alerts use recorded expiry and quarantine, without invented minimum-stock thresholds. An opaque QR can be exported or externally scanned and pasted. Association invitations are account-bound, one-use private codes that expire after 24 hours. Built-in camera scanning and multi-item shipment grouping are outstanding.
+- Each transfer and receipt line uses the catalogue’s integer canonical unit. A multi-item shipment uses one transfer per item. There is no fractional-unit conversion. At that milestone stock alerts used recorded expiry and quarantine. Revision 0014 subsequently added site-defined minimum and maximum levels. An opaque QR can be exported or externally scanned and pasted. Association invitations are account-bound, one-use private codes that expire after 24 hours. Built-in camera scanning and multi-item shipment grouping are outstanding.
 - The demo retains identifiable operational data in PostgreSQL and backup archives. Limit it to synthetic records. A deployment needs a chosen case/backup retention period, managed key custody and a human access review before holding real records. Retiring a signing key on the server does not revoke it on phones that still have an older signed directory.
 - Historical per-milestone browser screenshots were not recorded at M0–M5. The M6 evidence was captured after the cumulative changes. The unperformed physical, accessibility and independent walkthrough gates remain open.
+
+## Contributor and permission milestones
+
+On 11 December 2026 the running native PostgreSQL database reported PostgreSQL 18.7, Alembic 0010 and 35 application tables before the upgrade. The baseline disposable-cluster suite passed 109 tests and skipped 11. The host had zero attached devices in `adb devices -l`.
+
+Revisions 0011 and 0012 add individual warehouse delegations, field and responder permissions and volunteer declarations. Existing approved warehouse responsibilities migrate into individual site grants. Each newly created warehouse needs delegation. The incremental access, teams, workflow, logistics and historical database restore tests passed 23 tests. Revision 0013 adds donor offers, physical quantities, inspection and an event history. Two additional real-PostgreSQL/API tests passed for partial receipt, duplicate confirmation, adding volunteering later, same-association site isolation and revocation. The contributor frontend built and passed ESLint. The native test command is `track-a-web/.venv/bin/python track-a-web/scripts/test_postgres.py tests/test_contributions.py`.
+
+## Final operational integration, 11 December 2026
+
+| Milestone | Database and workflow changes | Executed evidence |
+|---|---|---|
+| Authentication and duties, 0011–0012 | Separate donor-only signup, optional later volunteer enrollment, pending declarations and current session grants. Individual warehouse, field and responder grants support overlapping responsibilities. Account suspension invalidates sessions. | Baseline 109 passed and 11 skipped. The first access, teams, logistics and historical-upgrade subset passed 23 tests. Direct API checks covered forged site IDs, revoked duties, self-verification and suspended accounts. |
+| Physical contributions, 0013 | Multi-line offers, pickup or drop-off, receiving site, cumulative receipt, inspection, reinspection and transactional lot posting. The donor can follow each decision. | Incremental PostgreSQL receipt and site-delegation cases passed. A six-unit posting retried with the same key produced one batch and one movement. The browser follows donor, coordinator and warehouse sessions through partial receipt. |
+| Households, assessments, custody and alerts, 0014 | Local field registration, individual household members, scoped shared deliveries and balances, QR and manual merge, loss accounting, per-site stock limits and notification reads. | Field and cross-association API tests checked registration without an SOS, six of ten delivered, remaining four, correction and shared-data redaction. The browser registered a household, recorded a member and submitted its assessment. |
+| Missions and warehouse approval, 0015–0016 | Proposed lead or supporting missions, verified nomination, progress, failure and cancellation. An independent warehouse decision can reserve stock for an authorized coordinator. Source-originated transfers require destination endorsement. | Six focused operational tests passed before the full 117-pass regression. Concurrent last-unit reservations and retried delivery, transfer and stock decisions were exercised with real database transactions. |
+| Operational details, 0017 | Stored site status and reported capacity, private contact and support details, dated field fixes and accessibility observations. Household fixes and collective area fixes use separate scopes. Audited sensitive reads retain the actor and object reference. | Eleven focused database and migration cases passed. Further cases checked two-owner merge authorization, expiry between inspection and posting, sensitive-read redaction, and independent medical inspection. |
+| PostgreSQL deployment | Separate runtime/migration connections, hosted cookie configuration, scoped snapshot archive, row and sequence verification, conflict refusal and restored-API smoke tests. | Historical 0001 upgrade and populated cross-database rehearsal passed. A Kotlin recipient verified restored signed bytes. The existing PostgreSQL 18.7 project database was backed up at 0010, upgraded to 0017 and served on loopback. |
+| Web and mobile integration | Shared components and language tokens, catalogued units, Arabic RTL, coordinated role screens, locally rendered geography and list alternatives. Android uses its existing wire format. | Chromium exercised the real API and database. Kotlin wire cases, Android simulated encounters, HTTPS gateway, return traffic and APK build ran separately from physical radio verification. |
+
+### Humanitarian acceptance scenarios
+
+| Scenario | Result and boundary |
+|---|---|
+| A · Offline emergency | Passed in simulation. The Android gateway test used persisted encounters and a real HTTPS backend. The Kotlin platform case verified receipt, assignment to an independently verified and explicitly authorized rescue volunteer, acceptance, start and signed return updates. Chromium opened a Kotlin-originated SOS. |
+| B · Household without a phone | Passed through browser registration and field assessment and through an API distribution to the registered household. The household needed no account. |
+| C · Contribute skills and goods | Passed through the API. One user declared a medical qualification, obtained verification and responder authorization, accepted a mission and offered dressings. An independently verified warehouse inspector accepted the dated batch. |
+| D · Donation only | Passed through the browser and API. Ten bottles were offered, eight received and six accepted. The API also rejected a damaged line and prevented duplicate stock posting. |
+| E · Duplicate distribution | Scoped history showed the second authorized association the product-specific delivered and remaining amounts. It withheld contact, members and private observations. Separate recurring need records remain eligible. Duplicate confirmation and merge tests preserved the net totals. |
+| F · Partial fulfillment | Passed. A ten-blanket need had six confirmed units and four outstanding after delivery. |
+| G · Warehouse transfer | Source and destination permission checks, source reservation, physical dispatch and destination receipt passed in PostgreSQL. Chromium also followed administrator delegation of one site, the manager’s transfer proposal, destination endorsement, reservation, dispatch and confirmed receipt. Partial receipt and documented loss were covered separately. |
+| H · Qualified responder | Passed. A declaration alone and subsequent verification alone were each insufficient. An explicit grant allowed acceptance. Revocation blocked further intervention. |
+| I · Cancellation | Passed with Kotlin and PostgreSQL. Cancellation-first delivery left a single case requiring review. A cancellation after an intervention started preserved the active case until the coordinator confirmed it. The Kotlin owner verified and decrypted the signed cancellation confirmation. |
+| J · Concurrent reservations | Passed. Two separate transactions competing for the last unit produced one successful reservation. |
+| K · Association isolation | Passed through direct API calls. An unrelated warehouse and an undelegated site within the same association denied changes. A warehouse-only actor could review a stock request while case access remained restricted. |
+| L · Migration rehearsal | Passed between two standard PostgreSQL databases. Reconciliation compared application rows, relationships and sequence state, preserved signed receipts, excluded an unrelated table and refused a second restore into the populated target. Hosted Supabase remains **NOT VERIFIED**. |
+| M · Three physical phones | **NOT VERIFIED**. `adb devices -l` reported zero connected devices. Simulated encounters do not establish radio range, Wi-Fi Direct pairing or isolation of the endpoints. |
+
+### Reproduction
+
+From the repository root, the commands below use disposable databases. Set `JAVA_HOME` and `ANDROID_HOME` to installed tools. Set `CHROMIUM_PATH` to the local Chromium executable.
+
+```sh
+track-a-web/.venv/bin/python track-a-web/scripts/test_postgres.py tests/test_contributions.py tests/test_backup.py tests/test_database_archive.py
+RELIEF_WEB_REGRESSION=1 RELIEF_ANDROID_LOOP=1 RELIEF_EVIDENCE="$PWD/docs/evidence" track-a-web/.venv/bin/python track-a-web/scripts/test_postgres.py -s -ra
+(cd track-b-mobile && ./mobile/gradlew -p mobile --offline :core:test :core:interopTest :core:platformInteropTest :app:testDebugUnitTest :app:assembleDebug)
+(cd track-a-web/web && npm run build && npm run lint)
+(cd track-a-web/backend && ../.venv/bin/python -m app.demo_cli export-openapi ../protocol/openapi.json)
+python3 design/generate.py --check
+git diff --check
+```
+
+The native launcher applies `alembic upgrade head` under the shared advisory lock. The existing project demo used `pg_dump` through the application archive command before migration. Start a dashboard attached to that already-running project database using `track-a-web/.venv/bin/python track-a-web/scripts/local_demo.py --reuse-database`. Its shutdown leaves the database process running. [Deployment and recovery procedure](supabase-deployment.md)
+
+The browser work exposed two test dependencies. Reading a handover form before the preceding server decision had rendered discarded the test's next selection. A new field assessment also changed the seeded inbox count expected by a separate regression. Tests now wait for the persisted status and run the browser projects with fresh fixtures. The operating-details form uses distinct section and address labels. A smoke check against the existing demo also found that the API response schema omitted two computed household counts. The schema and an authenticated route assertion now cover both counts. The live admin, Atlas coordinator, site manager and volunteer accounts each signed in, read their allowed screen data and signed out. The site manager received HTTP 403 from the incident inbox.
+
+Physical phones, human TalkBack testing, an independent operator walkthrough, hosted Supabase and the Docker-specific network-isolation configuration remain unverified. This host has no Docker executable. The map currently sorts each page of 100 authorized records, and time-based stock alerts materialize on a warehouse or notification poll. The printed QR workflow uses an external scanner and authenticated lookup. Transfer records each track one product and source lot. [Requirements matrix](requirements-traceability.md) · [Metric definitions and access rules](roles-and-permissions.md)
+
+### Final verification results
+
+The combined pytest run with the Kotlin test driver, Android HTTPS loop and Chromium enabled passed **132 tests** in 72.76 seconds. The single skip was the Docker network-isolation test. The run emitted one Starlette/AnyIO deprecation warning. The six browser scenarios passed across desktop, operations and mobile projects and are included in that total. Kotlin also ran the strengthened rescue-assignment and signed cancellation case separately and passed. The independent protocol driver passed its cryptographic interoperability and HTTPS checks. The React production build, ESLint, design-token parity and Git whitespace checks passed.
+
+On the existing demo, the administrator overview, coordinator coverage, warehouse inventory and volunteer task APIs each returned HTTP 200 after authentication. The coordinator response included both registered and reached household counts. The warehouse account was refused the incident inbox. The dashboard homepage and database readiness endpoint both returned HTTP 200. Data counts at revision 0017 included seven demo accounts, one household, two warehouses and eight catalogue products. These counts are fixture inventory, not operational impact statistics.
+
+The final offline Gradle rebuild executed all 51 tasks. All nine Kotlin core tests passed. The ordinary Android app unit run passed 22 tests and skipped its live-gateway case, which passed against HTTPS and PostgreSQL in the combined integration run. The debug APK was produced at `track-b-mobile/mobile/app/build/outputs/apk/debug/app-debug.apk`.

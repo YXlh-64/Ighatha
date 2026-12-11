@@ -51,7 +51,14 @@ def suspend(org_id: UUID, data: Reason, p: Principal = Depends(principal), db: S
 
 @router.get("/organizations/{org_id}/roster")
 def roster(org_id: UUID, p: Principal = Depends(principal), db: Session = Depends(get_db)):
-    p.require_coordinator(org_id)
+    from ..models import Warehouse, WarehouseGrant
+    if not p.is_admin:
+        p.require_coordinator(org_id)
+    sites = list(db.scalars(select(Warehouse).where(Warehouse.org_id == org_id).order_by(Warehouse.name)))
+    grants = {}
+    for mid, wid in db.execute(select(WarehouseGrant.membership_id, WarehouseGrant.warehouse_id)
+                               .where(WarehouseGrant.warehouse_id.in_([w.id for w in sites]))):
+        grants.setdefault(mid, []).append(wid)
     members = db.execute(
         select(Membership, User.display_name)
         .join(User, User.id == Membership.user_id)
@@ -69,7 +76,9 @@ def roster(org_id: UUID, p: Principal = Depends(principal), db: Session = Depend
     for team, member in joins:
         by_team.setdefault(team, []).append(member)
     return {
-        "members": [{"id": m.id, "name": name, "role": m.role, "status": m.status} for m, name in members],
+        "warehouses": [{"id": w.id, "name": w.name} for w in sites],
+        "members": [{"id": m.id, "name": name, "user_id":m.user_id, "field_authorized":m.field_authorized,
+                     "responder_authorized": m.responder_authorized, "warehouse_ids":grants.get(m.id, []), "role": m.role, "status": m.status} for m, name in members],
         "teams": [{"id": t.id, "name": t.name, "members": by_team.get(t.id, [])} for t in teams],
     }
 
@@ -235,3 +244,76 @@ def accept_invite(data: InviteToken, p: Principal = Depends(principal), db: Sess
         m.status, m.approved_by, row.used_at = "approved", issuer.id, now
         audit(db, p.user_id, "membership.accept", "membership", m.id)
         return {"status": "approved"}
+
+
+@router.post("/organizations/{oid}/volunteer")
+def apply_to_volunteer(oid: UUID, p: Principal = Depends(principal), db: Session = Depends(get_db)):
+    from ..services.auth import enroll_volunteer
+    with tx(db):
+        return {"status": enroll_volunteer(db, p.user_id, oid)}
+
+
+class Responsibilities(Strict):
+    field_authorized: bool
+    responder_authorized: bool
+    warehouse_ids: list[UUID] = Field(max_length=200)
+
+
+@router.put("/organizations/{oid}/members/{mid}/responsibilities")
+def responsibilities(oid: UUID, mid: UUID, data: Responsibilities, p: Principal = Depends(principal),
+                     db: Session = Depends(get_db)):
+    from sqlalchemy import delete
+    from ..models import Warehouse, WarehouseGrant
+    from ..errors import forbidden
+    if not p.is_admin:
+        p.require_coordinator(oid)
+    with tx(db):
+        m = db.get(Membership, mid, with_for_update=True)
+        if not m or m.org_id != oid or m.status != "approved":
+            raise not_found("approved member")
+        if m.user_id == p.user_id:
+            raise forbidden("Another authorized person must assign your responsibilities.")
+        sites = set(data.warehouse_ids)
+        if sites != set(db.scalars(select(Warehouse.id).where(Warehouse.org_id == oid, Warehouse.id.in_(sites)))):
+            raise not_found("warehouse")
+        db.execute(delete(WarehouseGrant).where(WarehouseGrant.membership_id == mid))
+        db.add_all(WarehouseGrant(warehouse_id=wid, membership_id=mid) for wid in sites)
+        m.field_authorized, m.responder_authorized = data.field_authorized, data.responder_authorized
+        audit(db, p.user_id, "membership.responsibilities", "membership", mid, **data.model_dump(mode="json"))
+        return {"status": "saved"}
+
+
+@router.post("/organizations/{oid}/members/{mid}/revoke")
+def revoke(oid: UUID, mid: UUID, p: Principal = Depends(principal), db: Session = Depends(get_db)):
+    from sqlalchemy import delete
+    from ..models import WarehouseGrant
+    if not p.is_admin:
+        p.require_coordinator(oid)
+    with tx(db):
+        m = db.get(Membership, mid, with_for_update=True)
+        if not m or m.org_id != oid or m.user_id == p.user_id or (m.role == "coordinator" and not p.is_admin):
+            raise not_found("membership")
+        m.status = "revoked"
+        m.field_authorized = m.responder_authorized = False
+        db.execute(delete(WarehouseGrant).where(WarehouseGrant.membership_id == mid))
+        audit(db, p.user_id, "membership.revoke", "membership", mid)
+        return {"status": m.status}
+
+
+@router.get("/organizations/{oid}/receiving-sites")
+def receiving_sites(oid: UUID, p: Principal = Depends(principal), db: Session = Depends(get_db)):
+    from ..models import Warehouse
+    p.require_coordinator(oid)
+    return [{"id":w.id,"name":w.name} for w in db.scalars(
+        select(Warehouse).where(Warehouse.org_id == oid).order_by(Warehouse.name))]
+
+
+@router.post("/organization-applications", status_code=201)
+def apply_organization(data: NameIn, p: Principal = Depends(principal), db: Session = Depends(get_db)):
+    with tx(db):
+        org = Organization(name=data.name.strip())
+        db.add(org)
+        db.flush()
+        db.add(Membership(user_id=p.user_id, org_id=org.id, role="coordinator", status="pending"))
+        audit(db,p.user_id,"organization.apply","organization",org.id)
+        return {"id":org.id,"approved":False}

@@ -8,16 +8,16 @@ import qrcode
 from qrcode.image.svg import SvgPathImage
 from fastapi import APIRouter, Depends
 from pydantic import Field
-from sqlalchemy import func, select
+from sqlalchemy import func, select, update
 from sqlalchemy.orm import Session
 
 from ..db import get_db
 from ..errors import conflict, not_found
-from ..models import Delivery, Family, FamilyGrant, Incident, Item, Need, Organization, utcnow
+from ..models import HouseholdMember, Delivery, Family, FamilyGrant, Incident, Item, Need, Organization, utcnow
 from ..schemas import Strict
 from ..security import digest
 from ..services.auth import Principal
-from ..services.common import audit, bump, check_version
+from ..services.common import audit, audit_sensitive_read, bump, check_version
 from .deps import principal, tx
 
 router = APIRouter(prefix="/families", tags=["households"])
@@ -37,11 +37,14 @@ class Link(Version):
 
 
 def family(db, p, family_id, write=False):
-    p.require_coordinator()
+    if write:
+        p.require_coordinator()
+    else:
+        p.require_field()
     row = db.get(Family, family_id, with_for_update=write)
     if not row or row.merged_into:
         raise not_found("household")
-    if row.org_id not in p.coordinator_orgs:
+    if row.org_id not in (p.coordinator_orgs if write else p.coordinator_orgs | p.field_orgs):
         grant = (
             None
             if write
@@ -72,7 +75,7 @@ def view(row, writable=True):
 
 @router.post("/qr/lookup")
 def lookup(data: Token, p: Principal = Depends(principal), db: Session = Depends(get_db)):
-    p.require_coordinator()
+    p.require_field()
     ident = db.scalar(select(Family.id).where(Family.qr_digest == digest(data.token)))
     if not ident:
         raise not_found("household")
@@ -99,7 +102,14 @@ def rotate(fid: UUID, data: Version, p: Principal = Depends(principal), db: Sess
 
 @router.get("/{fid}/aid-history")
 def history(fid: UUID, p: Principal = Depends(principal), db: Session = Depends(get_db)):
-    row = family(db, p, fid)
+    with tx(db):
+        row = family(db, p, fid)
+        audit_sensitive_read(db, p.user_id, "family", row.id)
+        return household_history(db, p, row)
+
+
+def household_history(db, p, row):
+    fid = row.id
     # Shared access exposes only cumulative item/unit totals, never another team's incident narratives.
     totals = db.execute(
         select(Item.name, Item.unit, func.sum(Delivery.quantity))
@@ -112,8 +122,28 @@ def history(fid: UUID, p: Principal = Depends(principal), db: Session = Depends(
         .order_by(Item.name)
         .limit(100)
     )
+    from ..services.ledger import quantities_for
+    needs = list(db.scalars(select(Need).join(Incident).where(Incident.family_id==fid,Need.review_status=="confirmed")))
+    quantities = quantities_for(db,needs)
+    outstanding = {}
+    for need in needs:
+        if need.item_id and need.quantity is not None:
+            item = db.get(Item,need.item_id)
+            key = (item.name,item.unit)
+            outstanding[key] = outstanding.get(key,0) + quantities[need.id].still_needed
     return {
         **view(row, row.org_id in p.coordinator_orgs),
+        **({"contact": row.contact, "support": row.support, "assessments": [
+            {"reference": obs.public_ref, "recorded_at": obs.arrived_at, "observation": obs.original_text,
+             "accessibility": obs.accessibility, "estimated_people": obs.people}
+            for obs in db.scalars(select(Incident).where(Incident.family_id == fid,
+                Incident.source == "FIELD", Incident.intake_org_id.in_(p.coordinator_orgs | p.field_orgs))
+                .order_by(Incident.arrived_at.desc(), Incident.id).limit(25))
+        ]} if row.org_id in p.coordinator_orgs | p.field_orgs else {}),
+        "remaining":[{"item":name,"unit":unit,"quantity":amount} for (name,unit),amount in outstanding.items() if amount],
+        "members":[{"id":m.id,"label":m.label,"support":m.support} for m in db.scalars(
+            select(HouseholdMember).where(HouseholdMember.family_id==fid).order_by(HouseholdMember.registered_at))
+            ] if row.org_id in p.coordinator_orgs | p.field_orgs else [],
         "delivered": [{"item": i, "unit": u, "quantity": q} for i, u, q in totals],
     }
 
@@ -141,14 +171,14 @@ def merge(fid: UUID, data: Link, p: Principal = Depends(principal), db: Session 
         rows = {i: family(db, p, i, True) for i in sorted((fid, data.destination))}
         alias, canonical = rows[fid], rows[data.destination]
         check_version(alias, data.expected_version)
-        if alias.org_id != canonical.org_id:
-            raise conflict("different_owners", "Cross-association identity requires ownership review.")
+        # Both canonical records were locked and checked for write access in family() above.
         for inc in db.scalars(
             select(Incident).where(Incident.family_id == fid).order_by(Incident.id).with_for_update()
         ):
             inc.family_id = canonical.id
             inc.needs_review = True
             bump(inc)
+        db.execute(update(HouseholdMember).where(HouseholdMember.family_id == fid).values(family_id=canonical.id))
         alias.merged_into, alias.qr_digest = canonical.id, None
         bump(alias)
         bump(canonical)
@@ -168,3 +198,23 @@ def verify_household(
             bump(row)
             audit(db, p.user_id, "family.verify", "family", fid, version=row.version)
         return view(row)
+
+
+class MemberIn(Strict):
+    label: str = Field(min_length=1,max_length=80,pattern=r"\S")
+    support: str = Field(default="",max_length=160)
+
+
+@router.post("/{fid}/members",status_code=201)
+def register_member(fid:UUID,data:MemberIn,p:Principal=Depends(principal),db:Session=Depends(get_db)):
+    with tx(db):
+        row = db.get(Family,fid,with_for_update=True)
+        if not row or row.merged_into:
+            raise not_found("household")
+        p.require_field(row.org_id)
+        member = HouseholdMember(family_id=fid, registered_by=p.user_id, **data.model_dump())
+        db.add(member)
+        db.flush()
+        bump(row)
+        audit(db,p.user_id,"family.member","family",fid,version=row.version)
+        return {"id":member.id}

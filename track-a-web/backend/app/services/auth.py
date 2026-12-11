@@ -18,7 +18,7 @@ from ..models import (
     SessionRow,
     Task,
     User,
-    Volunteer,
+    Volunteer, Warehouse, WarehouseGrant,
     utcnow,
 )
 from ..security import hash_password, new_token, token_hash, verify_password
@@ -32,8 +32,12 @@ class Principal:
     display_name: str
     is_admin: bool
     coordinator_orgs: set[uuid.UUID] = field(default_factory=set)
+    field_orgs: set[uuid.UUID] = field(default_factory=set)
+    volunteer_status: str | None = None
+    warehouse_ids: set[uuid.UUID] = field(default_factory=set)
     warehouse_orgs: set[uuid.UUID] = field(default_factory=set)
     volunteer_orgs: set[uuid.UUID] = field(default_factory=set)
+    volunteer_profile_id: uuid.UUID | None = None
     volunteer_id: uuid.UUID | None = None
     csrf_token: str = ""
 
@@ -45,12 +49,17 @@ class Principal:
         if not self.coordinator_orgs or (org_id is not None and org_id not in self.coordinator_orgs):
             raise forbidden("coordinator access to this organization is required")
 
+    def require_field(self, org_id=None):
+        scopes = self.coordinator_orgs | self.field_orgs
+        if not scopes or (org_id is not None and org_id not in scopes):
+            raise forbidden("Field authorization in this association is required.")
+
     @property
     def stock_orgs(self):
-        return self.coordinator_orgs | self.warehouse_orgs
+        return self.warehouse_orgs
 
-    def require_stock(self, org_id=None):
-        if not self.stock_orgs or (org_id is not None and org_id not in self.stock_orgs):
+    def require_stock(self, warehouse_id=None):
+        if not self.warehouse_ids or (warehouse_id is not None and warehouse_id not in self.warehouse_ids):
             raise forbidden("warehouse access required")
 
     def require_admin(self) -> None:
@@ -59,6 +68,8 @@ class Principal:
 
     def roles(self) -> list[str]:
         out = []
+        if self.field_orgs:
+            out.append("field_member")
         if self.is_admin:
             out.append("admin")
         if self.coordinator_orgs:
@@ -72,7 +83,7 @@ class Principal:
 
 def load_principal(db: Session, user: User, csrf: str = "") -> Principal:
     rows = db.execute(
-        select(Membership.org_id, Membership.role)
+        select(Membership.org_id, Membership.role, Membership.field_authorized)
         .join(Organization, Organization.id == Membership.org_id)
         .where(
             Membership.user_id == user.id,
@@ -88,11 +99,29 @@ def load_principal(db: Session, user: User, csrf: str = "") -> Principal:
         is_admin=user.is_admin,
         csrf_token=csrf,
     )
-    for org_id, role in rows:
+    for org_id, role, field_authorized in rows:
+        if field_authorized:
+            p.field_orgs.add(org_id)
         scopes = {"coordinator": p.coordinator_orgs, "warehouse_manager": p.warehouse_orgs, "volunteer": p.volunteer_orgs}
-        scopes[role].add(org_id)
-    if vol is not None and vol.org_id in p.volunteer_orgs:
-        p.volunteer_id = vol.id
+        if role != "warehouse_manager":
+            scopes[role].add(org_id)
+    grants = db.execute(select(Warehouse.id, Warehouse.org_id)
+        .join(WarehouseGrant, WarehouseGrant.warehouse_id == Warehouse.id)
+        .join(Membership, Membership.id == WarehouseGrant.membership_id)
+        .join(Organization, Organization.id == Warehouse.org_id)
+        .where(Membership.user_id == user.id, Membership.org_id == Warehouse.org_id,
+               Membership.status == "approved", Organization.approved.is_(True)))
+    for warehouse_id, org_id in grants:
+        p.warehouse_ids.add(warehouse_id)
+        p.warehouse_orgs.add(org_id)
+    if vol is not None:
+        p.volunteer_status = db.scalar(select(Membership.status).where(
+            Membership.org_id == vol.org_id, Membership.user_id == user.id))
+        if p.volunteer_status in ("pending", "approved"):
+            p.volunteer_profile_id = vol.id
+        if any(org_id == vol.org_id for org_id, _, _ in rows):
+            p.volunteer_id = vol.id
+            p.volunteer_orgs.add(vol.org_id)
     return p
 
 
@@ -135,25 +164,45 @@ def logout(db: Session, token: str | None) -> None:
         audit(db, found[1].id, "auth.logout", "user", found[1].id)
 
 
-def signup_volunteer(
-    db: Session, login_name: str, display_name: str, password: str, org_id: uuid.UUID
+def signup_contributor(
+    db: Session, login_name: str, display_name: str, password: str, org_id: uuid.UUID | None
 ) -> User:
     """Self-service signup creates a *pending* volunteer membership; never a privileged role."""
     login_name = login_name.strip().lower()
     if len(password) < 10:
         raise AppError(422, "invalid", "Password too short", field_errors={"password": ">= 10 chars"})
-    org = db.get(Organization, org_id)
-    if org is None or not org.approved:
+    org = db.get(Organization, org_id) if org_id else None
+    if org_id and (org is None or not org.approved):
         raise AppError(422, "invalid", "Unknown organization", field_errors={"org_id": "unknown"})
     if db.execute(select(User.id).where(User.login == login_name)).first():
         raise AppError(409, "login_taken", "This login is already used.")
     user = User(login=login_name, display_name=display_name, password_hash=hash_password(password))
     db.add(user)
     db.flush()
-    db.add(Membership(user_id=user.id, org_id=org_id, role="volunteer", status="pending"))
-    db.add(Volunteer(user_id=user.id, org_id=org_id, capacity=1, available=False))
+    if org_id:
+        enroll_volunteer(db, user.id, org_id)
     audit(db, user.id, "auth.signup", "user", user.id, org_id=str(org_id))
     return user
+
+
+def enroll_volunteer(db: Session, user_id: uuid.UUID, org_id: uuid.UUID) -> str:
+    db.get(User, user_id, with_for_update=True)
+    org = db.get(Organization, org_id)
+    if not org or not org.approved:
+        raise AppError(422, "invalid", "Select an approved association.")
+    existing = db.scalar(select(Volunteer).where(Volunteer.user_id == user_id))
+    member = db.scalar(select(Membership).where(Membership.user_id == user_id, Membership.org_id == org_id))
+    if existing and existing.org_id != org_id:
+        raise AppError(409, "already_enrolled", "An operational volunteer profile already exists.")
+    if member and member.status == "revoked":
+        raise forbidden("Membership requires organizational review.")
+    if not member:
+        member = Membership(user_id=user_id, org_id=org_id, role="volunteer", status="pending")
+        db.add(member)
+    if not existing:
+        db.add(Volunteer(user_id=user_id, org_id=org_id, capacity=1, available=False))
+        audit(db, user_id, "volunteer.apply", "organization", org_id)
+    return member.status
 
 
 # --------------------------------------------------------------------------- object scope

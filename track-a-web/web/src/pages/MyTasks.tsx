@@ -2,14 +2,15 @@ import { useState } from 'react'
 import { api, newId } from '../api'
 import { Empty, ErrorBox, Field, Flag, Id, Loading, SeverityBadge, useAreaName, useLoad, UserText } from '../components'
 import { useI18n } from '../i18n'
-import type { MyTask } from '../types'
+import type { Area, MyTask } from '../types'
 
-export default function MyTasks() {
+export default function MyTasks({pending=false}:{pending?:boolean}) {
   const { t } = useI18n()
-  const tasks = useLoad((s) => api.get<MyTask[]>('/tasks', undefined, s), [], 10000)
-  const me = useLoad((s) => api.get<{ id: string; available: boolean; version: number }>('/volunteers/me', undefined, s), [])
+  const tasks = useLoad((s) => pending?Promise.resolve([]):api.get<MyTask[]>('/tasks', undefined, s), [pending], 10000)
+  const areas = useLoad(s=>api.get<Area[]>('/areas',undefined,s),[])
+  const me = useLoad((s) => api.get<{ id: string; available: boolean; version: number; contact:string|null; experience:string|null; area_id:string|null; available_until:string|null }>('/volunteers/me', undefined, s), [])
   const [err, setErr] = useState<unknown>(null)
-  const [until,setUntil]=useState(''), [lat,setLat]=useState(''), [lon,setLon]=useState(''), [skill,setSkill]=useState('first_aid')
+  const [credential,setCredential]=useState(''), [lat,setLat]=useState(''), [lon,setLon]=useState(''), [skill,setSkill]=useState('first_aid')
   const [profileBusy,setProfileBusy]=useState(false), [notice,setNotice]=useState('')
   async function update(fn:()=>Promise<unknown>) {
     setProfileBusy(true);setErr(null);setNotice('')
@@ -30,9 +31,9 @@ export default function MyTasks() {
   return (
     <section>
       <header className="page-head">
-        <h1>{t('tasks.title')}</h1>
+        <h1>{t(pending?'vol.profile':'tasks.title')}</h1>
         <div className="row">
-          {me.data && (
+          {me.data && !pending && (
             <label className="check">
               <input type="checkbox" checked={me.data.available} onChange={(e) => toggleAvailable(e.target.checked)} />
               {t('tasks.available')}
@@ -43,24 +44,29 @@ export default function MyTasks() {
           </button>
         </div>
       </header>
-      {me.data && <details className="card"><summary>{t('vol.profile')}</summary>
-        <form onSubmit={e=>{e.preventDefault();void update(()=>api.patch('/volunteers/me',{expected_version:me.data!.version,
-          available_until:until?new Date(until).toISOString():null}))}}>
-          <Field label={t('vol.until')}><input type="datetime-local" value={until} onChange={e=>setUntil(e.target.value)}/></Field>
+      {me.data && <details className="card" open={pending || undefined}><summary>{t('vol.profile')}</summary>
+        <form onSubmit={e=>{e.preventDefault();const f=new FormData(e.currentTarget);void update(()=>api.patch('/volunteers/me',{expected_version:me.data!.version,
+          contact:f.get('contact'),experience:f.get('experience'),area_id:f.get('area')||null,
+          available_until:f.get('until')?new Date(String(f.get('until'))).toISOString():null}))}}>
+          <Field label={t('vol.contact')}><input name="contact" maxLength={160} defaultValue={me.data.contact??''}/></Field>
+          <Field label={t('vol.experience')}><input name="experience" maxLength={300} defaultValue={me.data.experience??''}/></Field>
+          <Field label={t('req.area')}><select name="area" defaultValue={me.data.area_id??''}><option value="">—</option>
+            {areas.data?.map(a=><option value={a.id} key={a.id}>{a.name}</option>)}</select></Field><Field label={t('vol.until')}><input type="datetime-local" name="until" defaultValue={me.data.available_until?new Date(new Date(me.data.available_until).getTime()-new Date(me.data.available_until).getTimezoneOffset()*60000).toISOString().slice(0,16):''}/></Field>
           <button disabled={profileBusy}>{t('common.save')}</button></form>
-        <form onSubmit={e=>{e.preventDefault();void update(()=>api.post(`/volunteers/me/skills/${skill}`))}}>
-          <Field label={t('res.skills')}><select value={skill} onChange={e=>setSkill(e.target.value)}>{['first_aid','medical','delivery','driving','assessment','repair','childcare'].map(k=><option key={k} value={k}>{t('skill.'+k,k)}</option>)}</select></Field>
+        <form onSubmit={e=>{e.preventDefault();void update(()=>api.post(`/volunteers/me/skills/${skill}`,credential?{qualification_ref:credential}:{}))}}>
+          <Field label={t('res.skills')}><select value={skill} onChange={e=>setSkill(e.target.value)}>{['first_aid','medical','delivery','driving','assessment','repair','childcare','rescue'].map(k=><option key={k} value={k}>{t('skill.'+k,k)}</option>)}</select></Field>
+          <Field label={t('vol.credential')}><input maxLength={160} value={credential} onChange={e=>setCredential(e.target.value)}/></Field>
           <button disabled={profileBusy}>{t('vol.declare')}</button></form>
-        <form onSubmit={e=>{e.preventDefault();void update(()=>api.post('/volunteers/me/position',{expected_version:me.data!.version,
+        {!pending && <form onSubmit={e=>{e.preventDefault();void update(()=>api.post('/volunteers/me/position',{expected_version:me.data!.version,
           consent:true,latitude:Number(lat),longitude:Number(lon)}))}}>
           <Field label={t('vol.lat')}><input type="number" step="any" min={-90} max={90} required value={lat} onChange={e=>setLat(e.target.value)}/></Field>
           <Field label={t('vol.lon')}><input type="number" step="any" min={-180} max={180} required value={lon} onChange={e=>setLon(e.target.value)}/></Field>
           <button disabled={profileBusy}>{t('vol.share')}</button>
           <button type="button" disabled={profileBusy} onClick={()=>void update(()=>api.post('/volunteers/me/position',{expected_version:me.data!.version,consent:false}))}>{t('vol.withdraw')}</button>
-        </form>{notice && <p role="status">{notice}</p>}</details>}
+        </form>}{notice && <p role="status">{notice}</p>}</details>}
       <ErrorBox error={err || me.error || tasks.error} onRetry={tasks.reload} />
       {!tasks.data && <Loading />}
-      {tasks.data?.length === 0 && <Empty text={t('tasks.empty')} />}
+      {!pending && tasks.data?.length === 0 && <Empty text={t('tasks.empty')} />}
       <div className="cards">
         {(tasks.data ?? []).map((task) => (
           <TaskCard key={task.id} task={task} onDone={tasks.reload} />
@@ -137,7 +143,9 @@ function TaskCard({ task, onDone }: { task: MyTask; onDone: () => void }) {
       <p>
         <SeverityBadge severity={task.incident.severity} /> {areaName(task.incident.area)}
         {task.incident.landmark && <UserText as="span" text={` · ${task.incident.landmark}`} />}
-        {task.incident.cancellation_status === 'requested' && <Flag kind="cancel" />}
+        {task.incident.condition && <span> · {t('wire.condition')} · {t('condition.'+task.incident.condition,task.incident.condition)}</span>}
+        {task.incident.latitude!=null && <span> · <Id>{task.incident.latitude}, {task.incident.longitude} {task.incident.accuracy!=null && '±'+task.incident.accuracy+' m'}</Id> {task.incident.fix_at && new Date(task.incident.fix_at).toLocaleString()}</span>}
+        {task.incident.cancellation_status === 'requested'  && <Flag kind="cancel" />}
       </p>
       <h3>{t('tasks.bring')}</h3>
       <ul>
@@ -187,6 +195,8 @@ function TaskCard({ task, onDone }: { task: MyTask; onDone: () => void }) {
           onClick={()=>custody(`/custody/${c.id}/deliver`,c.id,c.version)}>{t('tasks.deliver')}</button>
         <button className="secondary" disabled={busy || !reason.trim() || !(Number(qty[c.id])>0 && Number(qty[c.id])<=c.remaining)}
           onClick={()=>custody(`/custody/${c.id}/return`,c.id,c.version)}>{t('custody.return')}</button>
+        <button className="secondary" disabled={busy||!reason.trim()||!(Number(qty[c.id])>0 && Number(qty[c.id])<=c.remaining)}
+          onClick={()=>custody(`/custody/${c.id}/loss`,c.id,c.version)}>{t('custody.loss')}</button>
       </div>)}
       {active && (
         <>
@@ -219,6 +229,9 @@ function TaskCard({ task, onDone }: { task: MyTask; onDone: () => void }) {
                 {t('tasks.decline')}
               </button>
             )}
+            {task.state==='in_progress' && <button disabled={busy||!reason.trim()} onClick={()=>transition('progress',{reason})}>{t('task.progress')}</button>}
+            {['accepted','in_progress'].includes(task.state) && <button className="danger" disabled={busy||!reason.trim()}
+              onClick={()=>{if(window.confirm(t('task.confirmFail'))) void transition('fail',{reason})}}>{t('task.fail')}</button>}
             {task.state !== 'reassign_requested' && (
               <button type="button" className="secondary" disabled={busy || !reason.trim()} onClick={() => transition('request_reassignment', { reason })}>
                 {t('tasks.reassign')}

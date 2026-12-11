@@ -1,0 +1,125 @@
+import { useRef, useState } from 'react'
+import { api, newId } from '../api'
+import { Empty, ErrorBox, Field, Loading, useLoad } from '../components'
+import { useI18n } from '../i18n'
+import type { Item, Me, Org } from '../types'
+
+type Line = {id:string; name:string; name_ar:string; unit:string; condition:string; batch:string; expires_at:string|null; offered:number; received:number; accepted:number}
+type Offer = {id:string; org_id:string; status:string; version:number; method:string; location:string; availability:string; notes:string; items:Line[]; actions:string[]; history:{status:string; at:string; note:string}[]}
+type Site = {id:string; name:string}
+
+// Keep the same key when the response is lost and the operator retries the same form.
+function useSubmission() {
+  const pending = useRef({signature:'', key:''})
+  const [busy,setBusy] = useState(false), [error,setError] = useState<unknown>()
+  async function post(path:string, body:object, done:()=>void|Promise<void>) {
+    if (busy) return
+    const signature = JSON.stringify([path,body])
+    if (signature !== pending.current.signature) pending.current = {signature,key:newId()}
+    setError(null); setBusy(true)
+    try {
+      await api.post(path,body,{idempotencyKey:pending.current.key})
+      await done(); pending.current.signature=''
+    } catch (e) {setError(e)} finally {setBusy(false)}
+  }
+  return {post,busy,error}
+}
+
+export default function Contributions({me,onUpdate}:{me:Me;onUpdate:(me:Me)=>void}) {
+  const {t} = useI18n()
+  const [view,setView] = useState(me.coordinator_orgs.length || me.roles.includes('warehouse_manager')?'incoming':'mine')
+  const [offset,setOffset] = useState(0)
+  const orgs = useLoad(s=>api.get<Org[]>('/organizations',undefined,s),[])
+  const list = useLoad(s=>api.get<{items:Offer[];total:number}>('/donations',{view,offset},s),[view,offset])
+  const join = useSubmission(), registration = useSubmission()
+  const [registered,setRegistered]=useState(false)
+  const [org,setOrg] = useState('')
+  return <section><h1>{t('con.title')}</h1>
+    {!me.volunteer_status && <details className="card"><summary>{t('con.volunteer')}</summary>
+      <form onSubmit={e=>{e.preventDefault();void join.post('/organizations/'+org+'/volunteer',{},async()=>onUpdate(await api.get<Me>('/auth/me')))}}>
+        <Field label={t('admin.orgs')}><select required value={org} onChange={e=>setOrg(e.target.value)}><option value="">—</option>
+          {orgs.data?.filter(o=>o.approved).map(o=><option key={o.id} value={o.id}>{o.name}</option>)}</select></Field>
+        <button disabled={join.busy}>{t('con.apply')}</button></form><ErrorBox error={join.error}/></details>}
+    <details className="card"><summary>{t('org.register')}</summary><form onSubmit={e=>{
+      e.preventDefault();const form=e.currentTarget;const name=new FormData(form).get('name')
+      void registration.post('/organization-applications',{name},()=>{setRegistered(true);form.reset()})
+    }}><Field label={t('org.name')}><input required name="name" maxLength={120}/></Field><button disabled={registration.busy}>{t('con.applyOrg')}</button>
+      {registered && <p role="status">{t('org.pending')}</p>}<ErrorBox error={registration.error}/></form></details>
+    {(me.volunteer_id||me.volunteer_status==='pending') && <p><a href="#/tasks">{t(me.volunteer_id?'nav.tasks':'vol.profile')}</a></p>}
+    <OfferForm expanded={view==='mine' && !list.data?.total} orgs={orgs.data ?? []} onSaved={()=>{setView('mine');setOffset(0);void list.reload()}}/>
+    <div className="card"><h2>{t('con.history')}</h2>
+      {(me.coordinator_orgs.length>0 || me.roles.includes('warehouse_manager')) &&
+        <Field label={t('con.view')}><select value={view} onChange={e=>{setView(e.target.value);setOffset(0)}}>
+          <option value="mine">{t('con.mine')}</option><option value="incoming">{t('con.incoming')}</option></select></Field>}
+      <ErrorBox error={list.error || orgs.error} onRetry={()=>{list.reload();orgs.reload()}}/>
+      {list.loading && <Loading/>}{list.data?.items.length===0 && <Empty/>}
+      {list.data?.items.map(o=><OfferCard key={o.id+o.version} offer={o} org={orgs.data?.find(x=>x.id===o.org_id)?.name ?? ''} reload={list.reload}/>)}
+      {!!list.data && list.data.total>20 && <div className="row"><button disabled={!offset} onClick={()=>setOffset(offset-20)}>{t('stock.prev')}</button>
+        <button disabled={offset+20>=list.data.total} onClick={()=>setOffset(offset+20)}>{t('stock.next')}</button></div>}
+    </div>
+  </section>
+}
+
+function OfferForm({orgs,onSaved,expanded}:{orgs:Org[];expanded:boolean;onSaved:()=>void}) {
+  const {t,lang} = useI18n()
+  const products = useLoad(s=>api.get<Item[]>('/items',undefined,s),[])
+  const [rows,setRows] = useState([newId()]), [saved,setSaved] = useState(false)
+  const submit = useSubmission()
+  return <details className="card" open={expanded}><summary>{t('con.donate')}</summary>
+    <form onChange={()=>setSaved(false)} onSubmit={e=>{
+      e.preventDefault()
+      const form=e.currentTarget, data=new FormData(form)
+      const items=rows.map(id=>({item_id:data.get(id+'item'),quantity:Number(data.get(id+'qty')),condition:data.get(id+'condition'),
+        batch:data.get(id+'batch'),expires_at:data.get(id+'expiry')?new Date(String(data.get(id+'expiry'))+'T00:00:00Z').toISOString():null}))
+      void submit.post('/donations',{org_id:data.get('org')||null,method:data.get('method'),location:data.get('location'),
+        availability:data.get('availability'),notes:data.get('notes'),items},()=>{form.reset();setRows([newId()]);setSaved(true);onSaved()})
+    }}>
+      {rows.map((id,i)=><fieldset key={id}><legend>{t('con.product')} {i+1}</legend>
+        <Field label={t('con.product')}><select name={id+'item'} required defaultValue=""><option value="">—</option>
+          {products.data?.map(p=><option key={p.id} value={p.id}>{lang==='ar'?p.name_ar||p.name:p.name} · {t('unit.'+p.unit,p.unit)}</option>)}</select></Field>
+        <div className="cols"><Field label={t('req.qty')}><input type="number" name={id+'qty'} min={1} max={1000000} required/></Field>
+        <Field label={t('con.condition')}><select name={id+'condition'}>{['new','used_good','damaged'].map(v=><option value={v} key={v}>{t('con.'+v)}</option>)}</select></Field></div>
+        <div className="cols"><Field label={t('con.expiry')}><input type="date" name={id+'expiry'}/></Field>
+        <Field label={t('con.batch')}><input name={id+'batch'} maxLength={80}/></Field></div>
+        {rows.length>1 && <button className="secondary" type="button" onClick={()=>setRows(rows.filter(r=>r!==id))}>{t('con.remove')}</button>}
+      </fieldset>)}
+      <button className="secondary" type="button" disabled={rows.length>=30} onClick={()=>setRows([...rows,newId()])}>{t('con.add')}</button>
+      <Field label={t('admin.orgs')}><select name="org"><option value="">{t('con.intake')}</option>
+        {orgs.filter(o=>o.approved).map(o=><option key={o.id} value={o.id}>{o.name}</option>)}</select></Field>
+      <Field label={t('con.handover')}><select name="method">{['dropoff','pickup'].map(m=><option key={m} value={m}>{t('con.'+m)}</option>)}</select></Field>
+      <Field label={t('con.location')}><input required name="location" maxLength={240}/></Field>
+      <Field label={t('con.when')}><input required name="availability" maxLength={160}/></Field>
+      <Field label={t('con.notes')}><textarea name="notes" maxLength={500}/></Field>
+      <ErrorBox error={submit.error || products.error} onRetry={products.reload}/>
+      <button disabled={submit.busy}>{t('con.submit')}</button>{saved && <p role="status">{t('con.SUBMITTED')}</p>}
+    </form></details>
+}
+
+function OfferCard({offer:o,org,reload}:{offer:Offer;org:string;reload:()=>void}) {
+  const {t,lang,fmtTime} = useI18n()
+  const [action,setAction] = useState(o.actions[0] || '')
+  const submit = useSubmission()
+  const sites = useLoad(s=>action==='accept'?api.get<Site[]>('/organizations/'+o.org_id+'/receiving-sites',undefined,s):Promise.resolve([]),[action,o.org_id])
+  return <article className="card"><h3>{org} · {t('con.'+o.status)}</h3>
+    <p>{t('con.'+o.method)} · <bdi dir="auto">{o.location}</bdi> · <bdi dir="auto">{o.availability}</bdi></p>{o.notes && <p dir="auto">{o.notes}</p>}
+    <ul>{o.items.map(l=><li key={l.id}><strong>{lang==='ar'?l.name_ar||l.name:l.name}</strong> · {t('unit.'+l.unit,l.unit)} · {t('con.promised')} {l.offered}
+      {' · '}{t('con.received')} {l.received} · {t('con.acceptedQty')} {l.accepted} · {t('con.'+l.condition)}
+      {l.batch && ' · '+l.batch}{l.expires_at && ' · '+fmtTime(l.expires_at)}</li>)}</ul>
+    <details><summary>{t('con.timeline')}</summary><ol>{o.history.map((h,i)=><li key={i}>{fmtTime(h.at)} · {t('con.'+h.status)} <bdi>{h.note}</bdi></li>)}</ol></details>
+    {o.actions.length>0 && <form onSubmit={e=>{
+      e.preventDefault(); const f=new FormData(e.currentTarget)
+      if (!window.confirm(t('con.confirm'))) return
+      const quantities=Object.fromEntries(o.items.filter(l=>f.has(l.id)).map(l=>[l.id,Number(f.get(l.id))]))
+      void submit.post('/donations/'+o.id+'/'+action,{expected_version:o.version,note:f.get('note'),warehouse_id:f.get('site')||null,quantities},reload)
+    }}>
+      <Field label={t('stock.action')}><select value={action} onChange={e=>setAction(e.target.value)}>
+        {o.actions.map(a=><option key={a} value={a}>{t('con.'+a)}</option>)}</select></Field>
+      {action==='accept' && <Field label={t('stock.site')}><select name="site" defaultValue="" required><option value="">—</option>
+        {sites.data?.map(w=><option key={w.id} value={w.id}>{w.name}</option>)}</select></Field>}
+      {(action==='receive'||action==='inspect') && o.items.map(l=><Field key={l.id+action} label={(lang==='ar'?l.name_ar||l.name:l.name)+' · '+t(action==='receive'?'con.received':'con.acceptedQty')}>
+        <input type="number" name={l.id} min={action==='receive'?l.received:0} max={action==='receive'?l.offered:l.received} required/></Field>)}
+      <Field label={t('con.decisionNote')}><input name="note" maxLength={300} required={['reject','arrange'].includes(action)}/></Field>
+      <ErrorBox error={submit.error||sites.error} onRetry={reload}/><button disabled={submit.busy}>{t('con.'+action)}</button>
+    </form>}
+  </article>
+}

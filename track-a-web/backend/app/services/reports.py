@@ -115,7 +115,7 @@ def analytics(db: Session, p: Principal, hours: int | None = None) -> dict[str, 
         "awaiting_review": sum(1 for i in incidents if i.id in open_ids and i.needs_review),
         "partially_met_needs": partially_met,
         "confirmed_deliveries": int(delivery_stats[0]),
-        "delivered_units": int(delivery_stats[1]),
+        "delivered_units": int(delivery_stats[1]) if len({r[2] for r in delivered_by_item}) <= 1 else None,
         "delivered_by_item": [{"item": r[0], "item_ar": r[1], "unit": r[2], "quantity": int(r[3])}
                               for r in delivered_by_item],
         "outstanding": sorted(outstanding.values(), key=lambda r: (r["item"], r["area"] or "")),
@@ -155,7 +155,7 @@ def list_organizations(db: Session, include_pending: bool) -> list[dict[str, Any
     q = select(Organization).order_by(Organization.name)
     if not include_pending:
         q = q.where(Organization.approved.is_(True))
-    return [{"id": o.id, "name": o.name, "approved": o.approved, "is_default_intake": o.is_default_intake}
+    return [{"id": o.id, "name": o.name, "approved": o.approved, "status": ("approved" if o.approved else "rejected" if (o.suspension_reason or "").startswith("Rejected: ") else "suspended" if o.suspension_reason else "pending"), "is_default_intake": o.is_default_intake}
             for o in db.execute(q).scalars()]
 
 
@@ -192,6 +192,9 @@ def approve_membership(db: Session, p: Principal, membership_id: uuid.UUID) -> M
     m = db.execute(select(Membership).where(Membership.id == membership_id).with_for_update()).scalar_one_or_none()
     if m is None:
         raise not_found("membership")
+    if m.user_id == p.user_id:
+        from ..errors import forbidden
+        raise forbidden("Another administrator must approve your membership.")
     m.status = "approved"
     m.approved_by = p.user_id
     audit(db, p.user_id, "membership.approve", "membership", m.id, role=m.role)
@@ -206,8 +209,8 @@ def dashboard(db: Session, p: Principal, hours: int | None):
     stock = {}
     batches = db.execute(select(Lot, Item).join(Item, Item.id == Lot.item_id)
                          .join(Warehouse, Warehouse.id == Lot.warehouse_id)
-                         .where(Warehouse.org_id.in_(p.stock_orgs)).order_by(Item.code, Lot.id))
-    sites = select(Warehouse.id).where(Warehouse.org_id.in_(p.stock_orgs))
+                         .where(Warehouse.id.in_(p.warehouse_ids)).order_by(Item.code, Lot.id))
+    sites = select(Warehouse.id).where(Warehouse.id.in_(p.warehouse_ids))
 
     def inventory_row(item):
         return stock.setdefault(item.id, dict(item=item.name, item_ar=item.name_ar, unit=item.unit,
@@ -234,14 +237,15 @@ def dashboard(db: Session, p: Principal, hours: int | None):
                                                 Task.state.in_(ACTIVE_TASK_STATES)).correlate(Volunteer).scalar_subquery()
     available = db.scalar(select(func.count(Volunteer.id)).join(User, User.id == Volunteer.user_id)
                           .join(Membership, (Membership.user_id == User.id) & (Membership.org_id == Volunteer.org_id))
-                          .where(User.status == "active", Membership.role == "volunteer", Membership.status == "approved",
+                          .where(User.status == "active", Membership.status == "approved",
                                  Volunteer.org_id.in_(p.coordinator_orgs), Volunteer.available, (Volunteer.available_from.is_(None) | (Volunteer.available_from <= now)),
                                  (Volunteer.available_until.is_(None) | (Volunteer.available_until > now)), Volunteer.capacity > active))
     reached = select(Incident.family_id).join(Need, Need.incident_id == Incident.id).join(
         Delivery, Delivery.need_id == Need.id).where(Incident.family_id == Family.id).group_by(Incident.family_id, Need.item_id)
     reached = reached.having(func.sum(Delivery.quantity)>0).correlate(Family).exists()
-    verified = select(func.count(Family.id)).where(Family.org_id.in_(p.coordinator_orgs),
-                                                  Family.merged_into.is_(None), Family.verified_at.is_not(None))
+    registered = select(func.count(Family.id)).where(Family.org_id.in_(p.coordinator_orgs), Family.merged_into.is_(None))
+    verified = registered.where(Family.verified_at.is_not(None))
     return {**report, "arrival_window_hours": hours, "inventory": list(stock.values()),
+            "registered_households": db.scalar(registered), "reached_households": db.scalar(registered.where(reached)),
             "available_volunteers": available, "verified_households": db.scalar(verified),
             "unreached_households": db.scalar(verified.where(~reached))}

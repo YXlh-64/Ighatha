@@ -49,7 +49,7 @@ class BatchStatus(Strict):
 def sites(p: Principal = Depends(principal), db: Session = Depends(get_db)):
     p.require_stock()
     return [
-        {"id": w.id, "name": w.name, "managed": w.org_id in p.stock_orgs}
+        {"id": w.id, "name": w.name, "managed": w.id in p.warehouse_ids}
         for w in db.scalars(
             select(Warehouse)
             .join(Organization)
@@ -76,7 +76,7 @@ def request(
 @router.post("/transfers/{tid}/{action}", response_model=TransferResult)
 def progress(
     tid: UUID,
-    action: Literal["approve", "dispatch", "cancel", "receive", "loss"],
+    action: Literal["endorse","reject","approve", "dispatch", "cancel", "receive", "loss"],
     data: Step,
     key: OperationKey,
     p: Principal = Depends(principal),
@@ -94,7 +94,7 @@ def quarantine(
         lot = db.get(Lot, lid, with_for_update=True)
         if not lot:
             raise not_found("lot")
-        p.require_stock(service.site(db, lot.warehouse_id).org_id)
+        p.require_stock(lot.warehouse_id)
         check_version(lot, data.expected_version)
         lot.quarantined = data.quarantined
         bump(lot)
@@ -120,7 +120,7 @@ def issue(
 @router.post("/custody/{cid}/{action}", response_model=CustodyResult)
 def record(
     cid: UUID,
-    action: Literal["deliver", "return"],
+    action: Literal["deliver", "return", "loss"],
     data: Issue,
     key: OperationKey,
     p: Principal = Depends(principal),
@@ -157,7 +157,7 @@ def movements(
     from ..services.common import page_bounds
     from sqlalchemy import func
 
-    p.require_stock(service.site(db, wid).org_id)
+    p.require_stock(wid)
     limit, offset = page_bounds(limit, offset, 25, 100)
     q = (
         select(StockMovement, Item)
@@ -209,7 +209,7 @@ def posted_deliveries(
     require_incident_coordinator(db, p, inc)
     limit, offset = page_bounds(limit, offset, 25, 100)
     base = (
-        select(Delivery, Need, Warehouse.org_id)
+        select(Delivery, Need, Warehouse.id)
         .select_from(Delivery)
         .join(Need, Need.id == Delivery.need_id)
         .join(Reservation, Reservation.id == Delivery.reservation_id)
@@ -239,9 +239,9 @@ def posted_deliveries(
                 "unit": need.unit,
                 "quantity": d.quantity,
                 "at": d.created_at,
-                "correctable": max(0, d.quantity + corrections.get(d.id, 0)) if org in p.stock_orgs else 0,
+                "correctable": max(0, d.quantity + corrections.get(d.id, 0)) if site_id in p.warehouse_ids else 0,
                 "need_version": need.version,
             }
-            for d, need, org in rows
+            for d, need, site_id in rows
         ],
     }

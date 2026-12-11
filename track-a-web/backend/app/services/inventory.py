@@ -47,7 +47,7 @@ def list_warehouses(db: Session, p: Principal) -> list[dict[str, Any]]:
     now = utcnow()
     soon = now + timedelta(days=7)
     whs = db.execute(
-        select(Warehouse).where(Warehouse.org_id.in_(p.stock_orgs)).order_by(Warehouse.name)
+        select(Warehouse).where(Warehouse.id.in_(p.warehouse_ids)).order_by(Warehouse.name)
     ).scalars().all()
     orgs = {o.id: o.name for o in db.execute(select(Organization)).scalars()}
     areas = {a.id: a for a in db.execute(select(Area)).scalars()}
@@ -72,6 +72,8 @@ def list_warehouses(db: Session, p: Principal) -> list[dict[str, Any]]:
         out.append({
             "id": w.id, "name": w.name, "org_id": w.org_id, "org": orgs.get(w.org_id),
             "area": {"id": w.area_id, "name": areas[w.area_id].name} if w.area_id in areas else None,
+            "operational_status": w.operational_status, "capacity_note": w.capacity_note,
+            "address":w.address, "latitude":w.latitude, "longitude":w.longitude,
             "coverage": [{"area_id": c.area_id, "area": areas[c.area_id].name, "travel_cost": c.travel_cost,
                           "reachable": c.reachable} for c in cov],
             "stock": list(stock.values()),
@@ -99,7 +101,7 @@ def set_coverage(db: Session, p: Principal, warehouse_id: uuid.UUID, data: Cover
     w = db.execute(select(Warehouse).where(Warehouse.id == warehouse_id).with_for_update()).scalar_one_or_none()
     if w is None:
         raise not_found("warehouse")
-    p.require_coordinator(w.org_id)
+    p.require_stock(w.id)
     if db.get(Area, data.area_id) is None:
         raise invalid("Unknown area", {"area_id": "unknown"})
     row = db.get(WarehouseArea, (w.id, data.area_id))
@@ -115,7 +117,8 @@ def set_coverage(db: Session, p: Principal, warehouse_id: uuid.UUID, data: Cover
 
 
 def create_item(db: Session, p: Principal, data: ItemIn) -> Item:
-    p.require_coordinator()
+    if not p.coordinator_orgs:
+        p.require_stock()
     if db.execute(select(Item.id).where(Item.code == data.code)).first():
         raise conflict("item_exists", "An item with this code exists.")
     it = Item(**data.model_dump())
@@ -129,7 +132,7 @@ def create_lot(db: Session, p: Principal, data: LotIn) -> Lot:
     w = db.get(Warehouse, data.warehouse_id)
     if w is None:
         raise not_found("warehouse")
-    p.require_stock(w.org_id)
+    p.require_stock(w.id)
     if db.get(Item, data.item_id) is None:
         raise invalid("Unknown item", {"item_id": "unknown"})
     lot = Lot(warehouse_id=w.id, item_id=data.item_id, expires_at=data.expires_at, on_hand=data.quantity)
@@ -148,10 +151,6 @@ def _lock_lot(db: Session, lot_id: uuid.UUID) -> Lot:
     return lot
 
 
-def _lot_org(db: Session, lot: Lot) -> uuid.UUID:
-    return db.get(Warehouse, lot.warehouse_id).org_id  # type: ignore[union-attr]
-
-
 def authorize_stock_movement(db, p, data):
     """Apply current warehouse and case grants before replaying a saved operation."""
     p.require_stock()
@@ -163,7 +162,7 @@ def authorize_stock_movement(db, p, data):
     if lot_id:
         lot = db.get(Lot, lot_id)
         if lot is None: raise not_found("lot")
-        p.require_stock(_lot_org(db, lot))
+        p.require_stock(lot.warehouse_id)
     if need_id:
         need = db.get(Need, need_id)
         if need is None: raise not_found("need")
@@ -176,7 +175,7 @@ def stock_movement(db: Session, p: Principal, data: StockMovementIn) -> dict[str
         if not data.lot_id or data.quantity <= 0:
             raise invalid("receipt needs lot_id and a positive quantity")
         lot = _lock_lot(db, data.lot_id)
-        p.require_stock(_lot_org(db, lot))
+        p.require_stock(lot.warehouse_id)
         check_version(lot, data.expected_version)
         lot.on_hand += data.quantity
         bump(lot)
@@ -188,7 +187,7 @@ def stock_movement(db: Session, p: Principal, data: StockMovementIn) -> dict[str
         if not data.lot_id or not data.reason:
             raise invalid("correction needs lot_id and a reason", {"reason": "required"})
         lot = _lock_lot(db, data.lot_id)
-        p.require_stock(_lot_org(db, lot))
+        p.require_stock(lot.warehouse_id)
         check_version(lot, data.expected_version)
         if lot.on_hand + data.quantity < lot.reserved:
             raise conflict("insufficient_stock", "A correction cannot drop on-hand below reserved stock.")
@@ -221,16 +220,16 @@ def stock_movement(db: Session, p: Principal, data: StockMovementIn) -> dict[str
 
 
 def manual_reserve(db: Session, p: Principal, need_id: uuid.UUID, lot_id: uuid.UUID, quantity: int,
-                   reason: str | None) -> dict[str, Any]:
+                   reason: str | None, *, requester: Principal | None = None) -> dict[str, Any]:
     """Same checks as plan approval: scope, item match, open demand, usable available stock."""
     need = db.get(Need, need_id)
     if need is None:
         raise not_found("need")
     inc = lock_incident(db, need.incident_id)
-    require_incident_coordinator(db, p, inc)
+    require_incident_coordinator(db, requester or p, inc)
     need = db.execute(select(Need).where(Need.id == need_id).with_for_update()).scalar_one()
     lot = _lock_lot(db, lot_id)
-    p.require_stock(_lot_org(db, lot))
+    p.require_stock(lot.warehouse_id)
     now = utcnow()
     if inc.state in ("RESOLVED", "CANCELLED") or inc.cancellation_status != "none":
         raise conflict("incident_closed", "This incident is closed or being cancelled.")
@@ -283,6 +282,8 @@ def confirm_delivery(db: Session, p: Principal, data: DeliveryIn, idem_key: str 
         require_incident_coordinator(db, p, inc)
     need = db.execute(select(Need).where(Need.id == res0.need_id).with_for_update()).scalar_one()
     lot = _lock_lot(db, res0.lot_id)
+    if not is_assignee:
+        p.require_stock(lot.warehouse_id)
     res = db.execute(select(Reservation).where(Reservation.id == res0.id).with_for_update()).scalar_one()
     task = db.execute(select(Task).where(Task.id == task0.id).with_for_update()).scalar_one()
 

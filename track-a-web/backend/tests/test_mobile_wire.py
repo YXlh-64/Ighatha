@@ -73,9 +73,17 @@ def test_kotlin_roundtrip(group, app, api):
     assert post(app, "updates", pack({0: [{**page[1][0], 1: bytes(16)}]})).status_code == 422
     assert post(app, "events", source[:-1] + bytes([source[-1] ^ 1])).status_code == 422
     assert post(app, "events", bytes(2049)).status_code == 413
-    response = assign(coord, iid, "vol.atlas")
-    assert response.status_code == 200, response.text
     vol = api("vol.atlas")
+    org = str(did("org.atlas"))
+    assert vol.post("/volunteers/me/skills/rescue", json={"qualification_ref": "TRAINING-RESCUE"}).is_success
+    assert coord.post(f"/volunteers/{vol.me['volunteer_id']}/skills/rescue/verify").is_success
+    member = next(m for m in coord.get(f"/organizations/{org}/roster").json()["members"]
+                  if m["user_id"] == vol.me["user_id"])
+    authorization = coord.c.put(f"/api/v1/organizations/{org}/members/{member['id']}/responsibilities",
+        headers=coord._h(), json={"field_authorized": False, "responder_authorized": True, "warehouse_ids": []})
+    assert authorization.is_success
+    response = assign(coord, iid, "vol.atlas", skill="rescue")
+    assert response.status_code == 200, response.text
     task = accept_task(vol, iid)
     assert (
         vol.post(
@@ -87,6 +95,19 @@ def test_kotlin_roundtrip(group, app, api):
     for label, packet in zip(("ASSIGNED", "ACCEPTED", "IN_PROGRESS"), progress[0], strict=True):
         (group / (label + ".cbor")).write_bytes(packet)
     mobile("verify-progress", group)
+
+    # A cancellation after intervention starts requires an explicit case decision.
+    assert post(app, "events", (group / "cancel.cbor").read_bytes()).is_success
+    case = incident(coord, iid)
+    assert case["state"] == "IN_PROGRESS" and case["cancellation_status"] == "requested"
+    decision = coord.post(f"/incidents/{iid}/cancel-confirm", json={
+        "expected_version": case["version"], "reason": "Synthetic field team confirmed cancellation"})
+    assert decision.is_success, decision.text
+    page = decode(post(app, "updates", pack({0: [query]})).content, 70000)
+    confirmation = next(raw for raw in page[0] if decode(raw, 2048)[0][13][2] == 5)
+    (group / "cancel-confirmed.cbor").write_bytes(confirmation)
+    mobile("verify-cancel", group)
+
 
 
 def test_household_merge_preserves_two_signed_sos_and_one_delivery(group, app, api):

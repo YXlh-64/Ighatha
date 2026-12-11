@@ -17,7 +17,8 @@ from .helpers import ingest
 @pytest.mark.skipif(
     not os.getenv("RELIEF_WEB_REGRESSION"), reason="enable RELIEF_WEB_REGRESSION with a Chromium build"
 )
-def test_existing_browser_workflows(monkeypatch):
+@pytest.mark.parametrize("project", ["desktop", "operations", "mobile"])
+def test_existing_browser_workflows(monkeypatch, project):
     web = Path(__file__).resolve().parents[2] / "web"
     monkeypatch.setenv("STATIC_DIR", str(web / "dist"))
     reset_settings()
@@ -35,7 +36,7 @@ def test_existing_browser_workflows(monkeypatch):
                 time.sleep(0.02)
             env = dict(os.environ, BASE_URL=f"http://127.0.0.1:{sock.getsockname()[1]}")
             subprocess.run(
-                [web / "node_modules/.bin/playwright", "test"], cwd=web, env=env, check=True, timeout=240
+                [web / "node_modules/.bin/playwright", "test", "--project", project], cwd=web, env=env, check=True, timeout=240
             )
         finally:
             server.should_exit = True

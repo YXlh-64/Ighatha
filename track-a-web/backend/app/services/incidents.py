@@ -171,27 +171,44 @@ def _replay(existing: Incident, digest: str, submission_id: uuid.UUID) -> dict[s
 
 def create_field_assessment(db: Session, p: Principal, data: FieldAssessmentIn) -> dict[str, Any]:
     """A field worker's verified assessment (source=FIELD), reusing the intake shape."""
-    if not (p.coordinator_orgs or p.volunteer_id):
-        raise AppError(403, "forbidden", "field access required")
+    p.require_field(data.org_id)
+    scopes = p.field_orgs | p.coordinator_orgs
+    org_id = data.org_id or (default_intake_org(db).id if default_intake_org(db).id in scopes else min(scopes,key=str))
+    if data.family_id:
+        household = db.get(Family, data.family_id)
+        if not household or household.merged_into or household.org_id != org_id:
+            raise not_found("household")
     existing = db.execute(
         select(Incident).where(Incident.submission_id == data.submission_id)
     ).scalar_one_or_none()
-    digest = payload_digest(data.model_dump(mode="json", exclude={"submission_id"}))
+    payload = data.model_dump(mode="json", exclude={"submission_id"})
+    for optional in ("fix", "accessibility"):
+        if payload[optional] is None:
+            payload.pop(optional)
+    digest = payload_digest(payload)
     if existing is not None:
+        if existing.intake_org_id != org_id or existing.source != "FIELD":
+            raise not_found("assessment")
         return _replay(existing, digest, data.submission_id)
     area = db.get(Area, data.area_id)
     if area is None:
         raise invalid("Unknown area", {"area_id": "unknown"})
-    org_id = next(iter(p.coordinator_orgs or p.volunteer_orgs), None) or default_intake_org(db).id
     now = utcnow()
     incident = Incident(
         public_ref=public_ref(),
         source="FIELD",
         type="ASSESSMENT",
+        family_id=data.family_id,
         intake_org_id=org_id,
         area_id=area.id,
         landmark=data.landmark,
-        location_quality="described",
+        accessibility=data.accessibility,
+        lat=data.fix.lat if data.fix else None,
+        lon=data.fix.lon if data.fix else None,
+        accuracy_m=data.fix.accuracy_m if data.fix else None,
+        fix_at=data.fix.observed_at if data.fix else None,
+        location_quality=location_quality(data.fix.lat if data.fix else None,
+                                          data.fix.accuracy_m if data.fix else None, area.id, data.landmark),
         original_text=data.text,
         households=data.households,
         people=data.people,
@@ -382,8 +399,8 @@ def serialize_need(n: Need, qty: Any, items: dict[uuid.UUID, Item]) -> dict[str,
 def _tasks_view(db: Session, incident_id: uuid.UUID, only_volunteer: uuid.UUID | None = None):
     q = (
         select(Task, User.display_name)
-        .join(Volunteer, Volunteer.id == Task.assignee_id)
-        .join(User, User.id == Volunteer.user_id)
+        .outerjoin(Volunteer, Volunteer.id == Task.assignee_id)
+        .outerjoin(User, User.id == Volunteer.user_id)
         .where(Task.incident_id == incident_id)
         .order_by(Task.created_at)
     )
@@ -451,7 +468,8 @@ def get_incident(db: Session, p: Principal, incident_id: uuid.UUID) -> dict[str,
         if can_coordinate_incident(db, p, inc):
             return _full_view(db, inc, p)
     if p.volunteer_id and db.execute(
-        select(Task.id).where(Task.incident_id == inc.id, Task.assignee_id == p.volunteer_id)
+        select(Task.id).where(Task.incident_id == inc.id, Task.assignee_id == p.volunteer_id,
+                              Task.state.in_(ACTIVE_TASK_STATES))
     ).first():
         return _volunteer_view(db, inc, p.volunteer_id)
     raise not_found("incident")
@@ -499,6 +517,7 @@ def _full_view(db: Session, inc: Incident, p: Principal) -> dict[str, Any]:
         "type": inc.type,
         "state": inc.state,
         "original_text": inc.original_text,
+        "accessibility": inc.accessibility,
         "reported_severity": inc.reported_severity,
         "reported_condition": inc.reported_condition,
         "fix_at": inc.fix_at,
@@ -696,7 +715,7 @@ def confirm_cancellation(db: Session, p: Principal, incident_id: uuid.UUID, expe
     for res in _active_reservations_for_incident(db, inc.id):
         release_reservation(db, p.user_id, res, "incident cancelled")
     tasks = db.execute(
-        select(Task).where(Task.incident_id == inc.id, Task.state.in_(ACTIVE_TASK_STATES))
+        select(Task).where(Task.incident_id == inc.id, Task.state.in_((*ACTIVE_TASK_STATES,"proposed")))
         .order_by(Task.id).with_for_update()
     ).scalars()
     for t in tasks:

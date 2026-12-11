@@ -48,6 +48,16 @@ def audit(
     )
 
 
+def audit_sensitive_read(db: Session, actor_id: uuid.UUID, resource: str, object_id: uuid.UUID) -> None:
+    """Keep one attributable read per person, record and 15-minute UTC interval, including concurrent polls."""
+    now = utcnow()
+    interval = int(now.timestamp()) // 900
+    event_id = uuid.uuid5(uuid.NAMESPACE_URL, f"ighatha/access/{resource}/{object_id}/{actor_id}/{interval}")
+    db.execute(insert(AuditEvent).values(id=event_id, actor_id=actor_id, action="access.sensitive",
+               object_type=resource, object_id=object_id, details={}, created_at=now).on_conflict_do_nothing(
+                   index_elements=[AuditEvent.id]))
+
+
 def check_version(obj: Any, expected: int | None) -> None:
     if expected is not None and obj.version != expected:
         raise version_conflict(obj.version)

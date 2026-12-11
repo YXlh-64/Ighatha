@@ -107,7 +107,7 @@ def build_snapshot(db: Session, p: Principal, data: PlanPreviewIn) -> dict[str, 
         })
 
     warehouses = db.execute(
-        select(Warehouse).where(Warehouse.org_id.in_(p.coordinator_orgs)).order_by(Warehouse.id)
+        select(Warehouse).where(Warehouse.id.in_(p.warehouse_ids), Warehouse.org_id.in_(p.coordinator_orgs)).order_by(Warehouse.id)
     ).scalars().all()
     wh_ids = [w.id for w in warehouses]
     lots = db.execute(
@@ -248,6 +248,8 @@ def get_plan(db: Session, p: Principal, plan_id: uuid.UUID) -> dict[str, Any]:
     row = db.get(Plan, plan_id)
     if row is None or not set(row.scope.get("org_ids", [])) <= {str(o) for o in p.coordinator_orgs}:
         raise not_found("plan")
+    if any(uuid.UUID(w["id"]) not in p.warehouse_ids for w in row.snapshot["warehouses"]):
+        raise not_found("plan")
     return plan_view(row)
 
 
@@ -314,7 +316,7 @@ def approve(db: Session, p: Principal, plan_id: uuid.UUID, expected_version: int
     if _coverage_digest(list(coverage)) != snap["coverage_digest"]:
         raise outdated("coverage_changed")
     wh_orgs = {uuid.UUID(w["id"]): uuid.UUID(w["org_id"]) for w in snap["warehouses"]}
-    if any(o not in p.coordinator_orgs for o in wh_orgs.values()):
+    if not wh_orgs.keys() <= p.warehouse_ids or any(o not in p.coordinator_orgs for o in wh_orgs.values()):
         raise AppError(403, "forbidden", "You no longer coordinate every warehouse in this plan.")
 
     qty = quantities_for(db, list(needs.values()))

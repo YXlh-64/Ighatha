@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { api } from '../api'
 import { ErrorBox, Field, Id, Loading, useLoad } from '../components'
 import { useI18n } from '../i18n'
+import { MemberPermissions, type Roster } from './MemberPermissions'
 import type { Org, Page } from '../types'
 
 interface Account {
@@ -23,9 +24,10 @@ interface AuditRow {
   has_reason: boolean
 }
 
-export default function Admin() {
+export default function Admin({userId}:{userId:string}) {
   const { t, fmtTime } = useI18n()
   const orgs = useLoad((s) => api.get<Org[]>('/admin/organizations', undefined, s), [])
+  const overview = useLoad(s=>api.get<Record<string,number>>('/admin/overview',undefined,s),[])
   const accounts = useLoad((s) => api.get<Account[]>('/admin/accounts', undefined, s), [])
   const audit = useLoad((s) => api.get<Page<AuditRow>>('/admin/audit', { limit: 50 }, s), [])
   const [err, setErr] = useState<unknown>(null)
@@ -43,7 +45,8 @@ export default function Admin() {
   return (
     <section>
       <h1>{t('admin.title')}</h1>
-      <ErrorBox error={err} />
+      <ErrorBox error={err||orgs.error||accounts.error||overview.error||audit.error} />
+      {overview.data && <div className="card row">{Object.entries(overview.data).map(([k,v])=><span key={k}>{t('admin.'+k)} <b>{v}</b></span>)}</div>}
       <div className="cols">
         <div className="card">
           <h2>{t('admin.orgs')}</h2>
@@ -55,16 +58,18 @@ export default function Admin() {
           <ul>
             {(orgs.data ?? []).map((o) => (
               <li key={o.id} className="row spread">
-                <span>{o.name}</span>
+                <span>{o.name} · {t('org.'+o.status,o.status)}</span>
                 {o.approved ? (
                   <><span className="badge state-resolved">{t('admin.approved')}</span>
                   {!o.is_default_intake && <button className="danger" disabled={!reason.trim()} onClick={()=>{
                     if(window.confirm(t('org.confirm'))) void act(`/admin/organizations/${o.id}/suspend`,()=>{orgs.reload();setReason('')},{reason})
                   }}>{t('org.suspend')}</button>}</>
                 ) : (
-                  <button type="button" onClick={() => act(`/admin/organizations/${o.id}/approve`, orgs.reload)}>
+                  <>{o.status==='pending' && <button className="danger" disabled={!reason.trim()} onClick={()=>{
+                    if(window.confirm(t('perm.confirm'))) void act(`/admin/organizations/${o.id}/reject`,orgs.reload,{reason})
+                  }}>{t('con.reject')}</button>}<button type="button" onClick={() => act(`/admin/organizations/${o.id}/approve`, orgs.reload)}>
                     {t('admin.approve')}
-                  </button>
+                  </button></>
                 )}
               </li>
             ))}
@@ -76,6 +81,7 @@ export default function Admin() {
             {(accounts.data ?? []).map((a) => (
               <li key={a.id}>
                 <Id>{a.login}</Id> · {a.display_name} {a.is_admin && <span className="badge">admin</span>}
+                {a.id!==userId && <AccountControls key={a.status+String(a.is_admin)} account={a} orgs={orgs.data??[]} reload={accounts.reload}/>}
                 <ul className="small">
                   {a.memberships.map((m) => (
                     <li key={m.id}>
@@ -95,6 +101,7 @@ export default function Admin() {
           </ul>
         </div>
       </div>
+      <AdminDelegations userId={userId} orgs={orgs.data??[]}/>
       <div className="card">
         <h2>{t('admin.audit')}</h2>
         <div className="table-wrap">
@@ -124,4 +131,40 @@ export default function Admin() {
       </div>
     </section>
   )
+}
+
+function AccountControls({account:a,orgs,reload}:{account:Account;orgs:Org[];reload:()=>void}) {
+  const {t}=useI18n()
+  const [err,setErr]=useState<unknown>(), [busy,setBusy]=useState(false)
+  async function apply(path:string,data:object) {
+    if(!window.confirm(t('perm.confirm'))) return
+    setErr(null);setBusy(true)
+    try {await api.post('/admin/accounts/'+a.id+'/'+path,data);reload()} catch(e){setErr(e)} finally {setBusy(false)}
+  }
+  return <details><summary>{t('perm.title')}</summary>
+    <form onSubmit={e=>{e.preventDefault();const f=new FormData(e.currentTarget)
+      void apply('access',{active:f.has('active'),administrator:f.has('administrator')})}}>
+      <label className="check"><input type="checkbox" name="active" defaultChecked={a.status==='active'}/>{t('perm.active')}</label>
+      <label className="check"><input type="checkbox" name="administrator" defaultChecked={a.is_admin}/>{t('nav.admin')}</label>
+      <button disabled={busy}>{t('common.save')}</button></form>
+    <form onSubmit={e=>{e.preventDefault();const f=new FormData(e.currentTarget);void apply('membership',Object.fromEntries(f))}}>
+      <Field label={t('admin.orgs')}><select name="org_id" required defaultValue=""><option value="">—</option>
+        {orgs.filter(o=>o.approved).map(o=><option key={o.id} value={o.id}>{o.name}</option>)}</select></Field>
+      <Field label={t('perm.role')}><select name="role">{['volunteer','coordinator','warehouse_manager'].map(r=><option key={r} value={r}>{t('perm.'+r)}</option>)}</select></Field>
+      <button disabled={busy}>{t('perm.assign')}</button></form><ErrorBox error={err}/></details>
+}
+
+
+function AdminDelegations({userId,orgs}:{userId:string;orgs:Org[]}) {
+  const {t}=useI18n()
+  const [org,setOrg]=useState('')
+  const roster=useLoad(s=>org?api.get<Roster>(`/organizations/${org}/roster`,undefined,s):Promise.resolve(null),[org])
+  return <details className="card"><summary>{t('perm.title')}</summary>
+    <Field label={t('admin.orgs')}><select value={org} onChange={e=>setOrg(e.target.value)}>
+      <option value="">—</option>{orgs.filter(o=>o.approved).map(o=><option key={o.id} value={o.id}>{o.name}</option>)}</select></Field>
+    <ErrorBox error={roster.error} onRetry={roster.reload}/>
+    {org && roster.loading && <Loading/>}
+    {roster.data && <ul>{roster.data.members.filter(m=>m.status==='approved' && m.user_id!==userId).map(m=>
+      <li key={m.id}><bdi>{m.name}</bdi><MemberPermissions org={org} member={m} sites={roster.data?.warehouses??[]} onSaved={roster.reload}/></li>)}</ul>}
+  </details>
 }

@@ -22,7 +22,7 @@ from .models import (
     User,
     Volunteer,
     VolunteerSkill,
-    Warehouse,
+    Warehouse, WarehouseGrant,
     WarehouseArea,
     utcnow,
 )
@@ -51,6 +51,9 @@ AREAS = [
 ITEMS = [
     ("water_kit", "Water kit", "عدة ماء", "water", "kit"),
     ("blanket", "Blanket", "بطانية", "shelter", "piece"),
+    ("dressing", "Sealed dressing", "ضماد مغلف", "health", "pack"),
+    ("coat", "Coat", "معطف", "clothing", "piece"),
+    ("soap", "Soap", "صابون", "hygiene", "bar"),
     ("infant_milk", "Infant milk", "حليب الرضع", "food", "can"),
     ("water_bottle", "Water bottle", "قارورة ماء", "water", "bottle"),
     ("tent", "Tent", "خيمة", "shelter", "piece"),
@@ -81,7 +84,15 @@ def seed_demo(db: Session, password: str | None = None) -> bool:
                 db.add(User(id=uid,login="store.atlas",display_name="Atlas stock manager (demo)",
                             password_hash=hash_password(password or get_settings().demo_password or secrets.token_urlsafe(32))))
                 db.flush()
-                db.add(Membership(user_id=uid,org_id=did("org.atlas"),role="warehouse_manager",status="approved"))
+                member = Membership(user_id=uid, org_id=did("org.atlas"), role="warehouse_manager", status="approved")
+                db.add(member)
+                db.flush()
+                if db.get(Warehouse, did("wh.atlas")):
+                    db.add(WarehouseGrant(membership_id=member.id, warehouse_id=did("wh.atlas")))
+        from sqlalchemy.dialects.postgresql import insert
+        for code, name, name_ar, category, unit in ITEMS:
+            db.execute(insert(Item).values(id=did(f"item.{code}"), code=code, name=name, name_ar=name_ar,
+                                           category=category, unit=unit).on_conflict_do_nothing())
         return False
     password = password or get_settings().demo_password
     if not password:
@@ -123,6 +134,10 @@ def seed_demo(db: Session, password: str | None = None) -> bool:
     db.add(Warehouse(id=atlas, org_id=did("org.atlas"), name="Atlas depot", area_id=did("area.hall")))
     db.add(Warehouse(id=amel, org_id=did("org.amel"), name="Amel depot", area_id=did("area.school")))
     db.flush()
+    for warehouse in db.scalars(select(Warehouse)):
+        for member in db.scalars(select(Membership).where(Membership.org_id == warehouse.org_id,
+                                                          Membership.role.in_(["coordinator", "warehouse_manager"]))):
+            db.add(WarehouseGrant(warehouse_id=warehouse.id, membership_id=member.id))
     db.add_all([
         WarehouseArea(warehouse_id=atlas, area_id=did("area.school"), travel_cost=1, reachable=True),
         WarehouseArea(warehouse_id=atlas, area_id=did("area.hall"), travel_cost=2, reachable=True),

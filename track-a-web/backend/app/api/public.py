@@ -67,6 +67,7 @@ def health(db: Session = Depends(get_db)) -> dict[str, Any]:
 
 def _me(p: Principal) -> MeOut:
     return MeOut(user_id=p.user_id, login=p.login, display_name=p.display_name, roles=p.roles(),
+                 field_orgs=sorted(p.field_orgs, key=str), volunteer_status=p.volunteer_status,
                  coordinator_orgs=sorted(p.coordinator_orgs, key=str), volunteer_id=p.volunteer_id,
                  csrf_token=p.csrf_token)
 
@@ -100,8 +101,8 @@ def me(p: Principal = Depends(principal)) -> MeOut:
 def signup(data: SignupIn, request: Request, db: Session = Depends(get_db)) -> dict[str, Any]:
     rate_limiter.check("signup", client_id(request), 5, 60)
     with tx(db):
-        user = auth_svc.signup_volunteer(db, data.login, data.display_name, data.password, data.org_id)
-    return {"user_id": user.id, "status": "pending_approval"}
+        user = auth_svc.signup_contributor(db, data.login, data.display_name, data.password, data.org_id)
+    return {"user_id": user.id, "status": "pending_approval" if data.org_id else "active"}
 
 
 # --------------------------------------------------------------------------- reference data

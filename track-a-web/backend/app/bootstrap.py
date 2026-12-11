@@ -59,9 +59,11 @@ def wait_for_db(url: str, attempts: int = 60) -> None:
 def main() -> None:
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s %(message)s")
     s = get_settings()
+    s.validate_server()
     wait_for_db(s.database_url)
-    migrate(s.database_url)
-    log.info("migrations applied")
+    if s.migrate_on_start:
+        migrate(s.migration_url)
+        log.info("migrations applied")
     if s.app_mode == "demo":
         from .db import transaction
         from .seed import seed_demo

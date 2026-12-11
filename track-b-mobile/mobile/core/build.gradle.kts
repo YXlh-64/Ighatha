@@ -17,5 +17,5 @@ tasks.register<Exec>("platformInteropTest") {
     dependsOn(tasks.testClasses)
     val web = rootProject.file("../../track-a-web")
     environment("RELIEF_TEST_CLASSPATH", sourceSets.test.get().runtimeClasspath.asPath)
-    commandLine(web.resolve(".venv/bin/python"), web.resolve("scripts/test_postgres.py"), "tests/test_mobile_wire.py")
+    commandLine(web.resolve(".venv/bin/python"), web.resolve("scripts/test_postgres.py"), "tests/test_mobile_wire.py", "tests/test_database_archive.py")
 }

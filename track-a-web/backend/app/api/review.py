@@ -201,16 +201,20 @@ def position(data: Position, p: Principal = Depends(principal), db: Session = De
         return {**position_for(vol), "version": vol.version}
 
 
+class Credential(Strict):
+    qualification_ref: str = Field(default="", max_length=160)
+
+
 @router.post("/volunteers/me/skills/{skill}")
-def declare_skill(skill: str, p: Principal = Depends(principal), db: Session = Depends(get_db)):
+def declare_skill(skill: str, data: Credential | None = None, p: Principal = Depends(principal), db: Session = Depends(get_db)):
     from ..services.people import SKILLS
 
     if skill not in SKILLS:
         raise invalid("Unknown skill.")
-    if not p.volunteer_id:
+    if not p.volunteer_profile_id:
         raise not_found("volunteer")
     with tx(db):
-        vol = db.get(Volunteer, p.volunteer_id, with_for_update=True)
+        vol = db.get(Volunteer, p.volunteer_profile_id, with_for_update=True)
         row = db.scalar(
             select(VolunteerSkill).where(
                 VolunteerSkill.volunteer_id == vol.id, VolunteerSkill.skill == skill
@@ -221,4 +225,8 @@ def declare_skill(skill: str, p: Principal = Depends(principal), db: Session = D
             db.add(row)
             db.flush()
             audit(db, p.user_id, "volunteer.declare_skill", "volunteer", vol.id, skill=skill)
+        if data and data.qualification_ref != (row.qualification_ref or ""):
+            row.qualification_ref = data.qualification_ref.strip() or None
+            row.verified, row.verified_by, row.verified_at = False, None, None
+            audit(db,p.user_id,"qualification.submit","volunteer",vol.id,skill=skill)
         return {"skill": skill, "verified": row.verified}

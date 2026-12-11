@@ -53,7 +53,7 @@ Press **Ctrl+C** in the launcher terminal to stop both the web server and its Po
 .venv/bin/python scripts/local_demo.py
 ```
 
-The launcher listens on `127.0.0.1:8000`, uses a private Unix socket for PostgreSQL, and starts with language-model calls disabled. It creates and seeds the demo database on first launch. Rerun `scripts/init_demo.py` with the project Python to display the same credentials. If the launcher was forcibly killed and reports that its database is still running, check `pg_ctl -D .local-demo/pgdata status`. Once you confirm the original launcher has exited, stop its leftover database with `pg_ctl -D .local-demo/pgdata -m fast -w stop`, then restart.
+The launcher listens on `127.0.0.1:8000`, uses a private Unix socket for PostgreSQL, and starts with language-model calls disabled. It creates and seeds the demo database on first launch. Rerun `scripts/init_demo.py` with the project Python to display the same credentials. If the project database is already running and the dashboard is stopped, run `.venv/bin/python scripts/local_demo.py --reuse-database`. This mode checks the project data directory and leaves PostgreSQL running when the dashboard exits.
 
 ### Disk use
 

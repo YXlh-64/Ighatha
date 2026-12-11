@@ -39,7 +39,7 @@ from ..services import people as ppl_svc
 from ..services import planning as plan_svc
 from ..services import reports as rep_svc
 from ..services.auth import Principal, require_incident_coordinator
-from ..services.common import audit, idempotent
+from ..services.common import audit, audit_sensitive_read, idempotent
 from .deps import principal, tx
 
 router = APIRouter()
@@ -80,7 +80,12 @@ def list_incidents(
 
 @router.get("/incidents/{incident_id}", tags=["incidents"])
 def get_incident(incident_id: uuid.UUID, p: Principal = Depends(principal), db: Session = Depends(get_db)):
-    return inc_svc.get_incident(db, p, incident_id)
+    with tx(db):
+        detail = inc_svc.get_incident(db, p, incident_id)
+        if detail.get("reported_condition") or detail.get("lat") is not None or any(
+                n["category"] == "health" for n in detail["needs"]):
+            audit_sensitive_read(db, p.user_id, "incident", incident_id)
+        return detail
 
 
 @router.get("/incidents/{owner}/{request_id}", tags=["incidents", "mesh"])
@@ -88,7 +93,7 @@ def get_incident_by_mesh_key(owner: str, request_id: str, p: Principal = Depends
                              db: Session = Depends(get_db)):
     """Alias kept for mesh clients: incident identified by (owner_fingerprint, request_id)."""
     inc = inc_svc.resolve_mesh_alias(db, owner, request_id)
-    return inc_svc.get_incident(db, p, inc.id)
+    return get_incident(inc.id, p, db)
 
 
 def _ok(inc) -> dict[str, Any]:
@@ -181,17 +186,17 @@ def patch_need(need_id: uuid.UUID, data: NeedPatchIn, p: Principal = Depends(pri
 @router.get("/families", tags=["needs"])
 def list_families(q: str | None = Query(default=None, max_length=40), p: Principal = Depends(principal),
                   db: Session = Depends(get_db)):
-    p.require_coordinator()
-    stmt = select(Family).where(Family.org_id.in_(p.coordinator_orgs), Family.merged_into.is_(None)).order_by(Family.opaque_ref).limit(50)
+    p.require_field()
+    stmt = select(Family).where(Family.org_id.in_(p.coordinator_orgs | p.field_orgs), Family.merged_into.is_(None)).order_by(Family.opaque_ref).limit(50)
     if q:
         stmt = stmt.where(Family.opaque_ref.ilike(f"%{q}%"))
-    return [{"id": f.id, "opaque_ref": f.opaque_ref, "household_size": f.household_size, "area_id": f.area_id}
+    return [{"id": f.id, "opaque_ref": f.opaque_ref, "org_id": f.org_id, "household_size": f.household_size, "area_id": f.area_id}
             for f in db.execute(stmt).scalars()]
 
 
 @router.post("/families", status_code=201, tags=["needs"])
 def create_family(data: FamilyIn, p: Principal = Depends(principal), db: Session = Depends(get_db)):
-    p.require_coordinator(data.org_id)
+    p.require_field(data.org_id)
     with tx(db):
         if db.execute(select(Family.id).where(Family.opaque_ref == data.opaque_ref)).first():
             raise conflict("family_exists", "This family reference exists.")
@@ -241,9 +246,12 @@ def lots(p: Principal = Depends(principal), db: Session = Depends(get_db)):
 
 
 @router.post("/lots", status_code=201, tags=["inventory"])
-def create_lot(data: LotIn, p: Principal = Depends(principal), db: Session = Depends(get_db)):
+def create_lot(data: LotIn, key: str | None = Header(default=None,alias="Idempotency-Key",max_length=128), p: Principal = Depends(principal), db: Session = Depends(get_db)):
     with tx(db):
-        return {"id": inv_svc.create_lot(db, p, data).id}
+        from ..services.logistics import once
+        p.require_stock(data.warehouse_id)
+        return once(db,p,key,"stock.new_lot",data.model_dump(mode="json"),
+                    lambda: {"id":str(inv_svc.create_lot(db,p,data).id)})
 
 
 @router.post("/stock/movements", tags=["inventory"])
@@ -278,10 +286,10 @@ def patch_me(data: VolunteerPatchIn, p: Principal = Depends(principal), db: Sess
 def get_me_volunteer(p: Principal = Depends(principal), db: Session = Depends(get_db)):
     from ..models import Volunteer
 
-    if p.volunteer_id is None:
+    if p.volunteer_profile_id is None:
         raise AppError(403, "forbidden", "volunteer access required")
-    v = db.get(Volunteer, p.volunteer_id)
-    return {"id": v.id, "available": v.available, "capacity": v.capacity, "area_id": v.area_id, "available_from":v.available_from, "available_until":v.available_until,
+    v = db.get(Volunteer, p.volunteer_profile_id)
+    return {"id": v.id, "contact":v.contact, "experience":v.experience, "available": v.available, "capacity": v.capacity, "area_id": v.area_id, "available_from":v.available_from, "available_until":v.available_until,
             "version": v.version}
 
 
@@ -295,7 +303,13 @@ def verify_skill(volunteer_id: uuid.UUID, skill: str, p: Principal = Depends(pri
 
 @router.get("/tasks", tags=["people"])
 def tasks(p: Principal = Depends(principal), db: Session = Depends(get_db)):
-    return ppl_svc.my_tasks(db, p)
+    with tx(db):
+        result = ppl_svc.my_tasks(db, p)
+        for task in result:
+            case = task["incident"]
+            if case["condition"] or case["latitude"] is not None:
+                audit_sensitive_read(db, p.user_id, "incident", case["id"])
+        return result
 
 
 @router.post("/tasks/{task_id}/transition", tags=["people"])

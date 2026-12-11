@@ -98,6 +98,8 @@ class User(Base):
 
 
 class Membership(Base):
+    field_authorized: Mapped[bool] = mapped_column(Boolean, server_default=text("false"))
+    responder_authorized: Mapped[bool] = mapped_column(Boolean, server_default=text("false"))
     __tablename__ = "memberships"
     id: Mapped[uuid.UUID] = pk()
     user_id: Mapped[uuid.UUID] = fk("users.id", ondelete="CASCADE")
@@ -143,6 +145,8 @@ class FamilyGrant(Base):
 
 
 class Family(Base):
+    contact: Mapped[str | None] = mapped_column(String(160))
+    support: Mapped[str | None] = mapped_column(String(300))
     verified_at: Mapped[datetime | None] = ts(nullable=True)
     qr_digest: Mapped[str | None] = mapped_column(String(64), unique=True)
     merged_into: Mapped[uuid.UUID | None] = fk("families.id", nullable=True)
@@ -174,6 +178,7 @@ SEVERITIES = ("critical", "high", "normal")
 
 
 class Incident(Base):
+    accessibility: Mapped[str | None] = mapped_column(String(200))
     fix_at: Mapped[datetime | None] = ts(nullable=True)
     __tablename__ = "incidents"
     id: Mapped[uuid.UUID] = pk()
@@ -334,6 +339,13 @@ class Need(Base):
 
 
 class Warehouse(Base):
+    operational_status: Mapped[str] = mapped_column(String(16), server_default="unknown")
+    capacity_note: Mapped[str | None] = mapped_column(String(200))
+    address: Mapped[str | None] = mapped_column(String(240))
+    latitude: Mapped[float | None] = mapped_column(Float)
+    longitude: Mapped[float | None] = mapped_column(Float)
+    __table_args__ = (CheckConstraint("(latitude IS NULL AND longitude IS NULL) OR (latitude IS NOT NULL AND longitude IS NOT NULL AND latitude BETWEEN -90 AND 90 AND longitude BETWEEN -180 AND 180)", name="ck_warehouse_coordinates"),
+        CheckConstraint("operational_status IN ('unknown','open','limited','closed')", name="ck_site_status"),)
     __tablename__ = "warehouses"
     id: Mapped[uuid.UUID] = pk()
     org_id: Mapped[uuid.UUID] = fk("organizations.id")
@@ -384,6 +396,8 @@ class Volunteer(Base):
     position_at: Mapped[datetime | None] = ts(nullable=True)
     available_from: Mapped[datetime | None] = ts(nullable=True)
     available_until: Mapped[datetime | None] = ts(nullable=True)
+    contact: Mapped[str | None] = mapped_column(String(160))
+    experience: Mapped[str | None] = mapped_column(String(300))
     __tablename__ = "volunteers"
     id: Mapped[uuid.UUID] = pk()
     user_id: Mapped[uuid.UUID] = mapped_column(
@@ -398,6 +412,7 @@ class Volunteer(Base):
 
 
 class VolunteerSkill(Base):
+    qualification_ref: Mapped[str | None] = mapped_column(String(160))
     __tablename__ = "volunteer_skills"
     id: Mapped[uuid.UUID] = pk()
     volunteer_id: Mapped[uuid.UUID] = fk("volunteers.id", ondelete="CASCADE")
@@ -416,7 +431,8 @@ class Task(Base):
     id: Mapped[uuid.UUID] = pk()
     incident_id: Mapped[uuid.UUID] = fk("incidents.id")
     need_id: Mapped[uuid.UUID | None] = fk("needs.id", nullable=True)
-    assignee_id: Mapped[uuid.UUID] = fk("volunteers.id")
+    assigned_at: Mapped[datetime | None] = ts(nullable=True)
+    assignee_id: Mapped[uuid.UUID | None] = fk("volunteers.id",nullable=True)
     role: Mapped[str] = mapped_column(String(10), default="primary")
     kind: Mapped[str] = mapped_column(String(20), default="delivery")
     skill: Mapped[str] = mapped_column(String(40), default="delivery")
@@ -433,9 +449,10 @@ class Task(Base):
     __table_args__ = (
         CheckConstraint(
             "state in ('assigned','accepted','in_progress','reassign_requested','declined',"
-            "'done','cancelled')",
+            "'done','cancelled','failed','proposed')",
             name="ck_task_state",
         ),
+        CheckConstraint("assignee_id IS NOT NULL OR state IN ('proposed','cancelled')",name="ck_task_assignee"),
         CheckConstraint("role in ('primary','support')", name="ck_task_role"),
         Index(
             "uq_one_active_primary_task",
@@ -626,6 +643,7 @@ class Transfer(Base):
 
 
 class FieldCustody(Base):
+    lost: Mapped[int] = mapped_column(Integer,server_default="0")
     __tablename__ = "field_custody"
     id: Mapped[uuid.UUID] = pk()
     reservation_id: Mapped[uuid.UUID] = fk("reservations.id")
@@ -635,7 +653,7 @@ class FieldCustody(Base):
     returned: Mapped[int] = mapped_column(Integer,default=0)
     version: Mapped[int] = mapped_column(Integer,default=1)
     created_at: Mapped[datetime] = ts(default=True)
-    __table_args__ = (CheckConstraint("issued > 0 AND delivered >= 0 AND returned >= 0 AND delivered+returned <= issued",name="ck_custody_balance"),)
+    __table_args__ = (CheckConstraint("issued > 0 AND delivered >= 0 AND returned >= 0 AND lost >= 0 AND delivered+returned+lost <= issued",name="ck_custody_balance"),)
 
 
 class Handoff(Base):
@@ -674,3 +692,109 @@ class Invitation(Base):
     issuer: Mapped[uuid.UUID] = fk("users.id")
     expires_at: Mapped[datetime] = ts()
     used_at: Mapped[datetime | None] = ts(nullable=True)
+
+
+class WarehouseGrant(Base):
+    __tablename__ = "warehouse_grants"
+    warehouse_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("warehouses.id"), primary_key=True)
+    membership_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("memberships.id"), primary_key=True)
+
+
+class Donation(Base):
+    __tablename__ = "donations"
+    id: Mapped[uuid.UUID] = pk()
+    donor_id: Mapped[uuid.UUID] = fk("users.id")
+    org_id: Mapped[uuid.UUID] = fk("organizations.id")
+    warehouse_id: Mapped[uuid.UUID | None] = fk("warehouses.id", nullable=True)
+    status: Mapped[str] = mapped_column(String(24), default="SUBMITTED")
+    method: Mapped[str] = mapped_column(String(10))
+    location: Mapped[str] = mapped_column(String(240))
+    availability: Mapped[str] = mapped_column(String(160))
+    notes: Mapped[str] = mapped_column(String(500), default="")
+    version: Mapped[int] = mapped_column(Integer, default=1)
+    created_at: Mapped[datetime] = ts(default=True)
+    __table_args__ = (
+        CheckConstraint("method IN ('pickup','dropoff')", name="ck_donation_method"),
+        CheckConstraint("status IN ('SUBMITTED','UNDER_REVIEW','ACCEPTED','AWAITING_HANDOVER','RECEIVED','PARTIALLY_RECEIVED','INSPECTED','PARTIALLY_ACCEPTED','STOCKED','CANCELLED','REJECTED')", name="ck_donation_status"),
+        Index("ix_donation_donor", "donor_id", "created_at"),
+        Index("ix_donation_org", "org_id", "created_at"),
+    )
+
+
+class DonationItem(Base):
+    __tablename__ = "donation_items"
+    id: Mapped[uuid.UUID] = pk()
+    donation_id: Mapped[uuid.UUID] = fk("donations.id")
+    item_id: Mapped[uuid.UUID] = fk("items.id")
+    offered: Mapped[int] = mapped_column(Integer)
+    received: Mapped[int] = mapped_column(Integer, default=0)
+    accepted: Mapped[int] = mapped_column(Integer, default=0)
+    condition: Mapped[str] = mapped_column(String(16))
+    expires_at: Mapped[datetime | None] = ts(nullable=True)
+    batch: Mapped[str] = mapped_column(String(80), default="")
+    lot_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("lots.id"), unique=True)
+    __table_args__ = (CheckConstraint("offered > 0 AND received BETWEEN 0 AND offered AND accepted BETWEEN 0 AND received", name="ck_donation_quantities"),
+                      Index("ix_donation_lines", "donation_id"))
+
+
+class DonationEvent(Base):
+    __tablename__ = "donation_events"
+    id: Mapped[uuid.UUID] = pk()
+    donation_id: Mapped[uuid.UUID] = fk("donations.id")
+    actor_id: Mapped[uuid.UUID] = fk("users.id")
+    status: Mapped[str] = mapped_column(String(24))
+    note: Mapped[str] = mapped_column(String(300), default="")
+    quantities: Mapped[dict] = mapped_column(JSONB, default=dict)
+    created_at: Mapped[datetime] = ts(default=True)
+    __table_args__ = (Index("ix_donation_history", "donation_id", "created_at"),)
+
+
+class HouseholdMember(Base):
+    __tablename__ = "household_members"
+    id: Mapped[uuid.UUID] = pk()
+    family_id: Mapped[uuid.UUID] = fk("families.id")
+    label: Mapped[str] = mapped_column(String(80))
+    support: Mapped[str] = mapped_column(String(160), default="")
+    registered_by: Mapped[uuid.UUID] = fk("users.id")
+    registered_at: Mapped[datetime] = ts(default=True)
+    __table_args__ = (Index("ix_household_member_family","family_id"),)
+
+
+class StockThreshold(Base):
+    __tablename__ = "stock_thresholds"
+    warehouse_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("warehouses.id"),primary_key=True)
+    item_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("items.id"),primary_key=True)
+    minimum: Mapped[int] = mapped_column(Integer)
+    maximum: Mapped[int] = mapped_column(Integer)
+    __table_args__ = (CheckConstraint("minimum >= 0 AND maximum >= minimum",name="ck_stock_threshold"),)
+
+
+class NotificationRead(Base):
+    __tablename__ = "notification_reads"
+    user_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id"),primary_key=True)
+    event_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("audit_events.id"),primary_key=True)
+    read_at: Mapped[datetime] = ts(default=True)
+
+
+class ReservationRequest(Base):
+    __tablename__ = "reservation_requests"
+    id: Mapped[uuid.UUID] = pk()
+    need_id: Mapped[uuid.UUID] = fk("needs.id")
+    warehouse_id: Mapped[uuid.UUID] = fk("warehouses.id")
+    item_id: Mapped[uuid.UUID] = fk("items.id")
+    quantity: Mapped[int] = mapped_column(Integer)
+    requested_by: Mapped[uuid.UUID] = fk("users.id")
+    decided_by: Mapped[uuid.UUID | None] = fk("users.id",nullable=True)
+    reservation_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("reservations.id"),unique=True)
+    status: Mapped[str] = mapped_column(String(12),default="pending")
+    reason: Mapped[str] = mapped_column(String(300),default="")
+    created_at: Mapped[datetime] = ts(default=True)
+    __table_args__ = (CheckConstraint("quantity > 0 AND status IN ('pending','approved','rejected','cancelled')",name="ck_res_request"),
+                      Index("ix_res_request_site","warehouse_id","status"),)
+
+
+class StockAlertState(Base):
+    __tablename__ = "stock_alert_states"
+    warehouse_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("warehouses.id"),primary_key=True)
+    subject_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True),primary_key=True)
+    kind: Mapped[str] = mapped_column(String(16),primary_key=True)

@@ -30,12 +30,20 @@ fun main(args: Array<String>) {
         val aid = snapshot.copy(fix = Fix(36750000, 3050000, 25, now - 180))
         File(group, "aid.cbor").writeBytes(Event.source(owner, dir, newId(), 1, Kind.CREATE, Incident.AID, aid, now).raw)
     } else {
-        require(args[0] in listOf("verify", "verify-status", "verify-progress"))
+        require(args[0] in listOf("verify", "verify-status", "verify-progress", "verify-cancel"))
         val e = Event.verify(File(group, "source.cbor").readBytes(), dir, now)
         val receipt = Event.verify(File(group, "receipt.cbor").readBytes(), dir, now)
         require(receipt.matches(e))
         val owner = Identity.read(File(group, "owner.test").readBytes())
         require(Cbor.decode(receipt.open(owner.box)).str(0) == "")
+        if (args[0] == "verify-cancel") {
+            val cancellation = Event.verify(File(group, "cancel.cbor").readBytes(), dir, now)
+            val confirmed = Event.verify(File(group, "cancel-confirmed.cbor").readBytes(), dir, now)
+            require(confirmed.matches(cancellation))
+            require(confirmed.control!!.num(2) == Action.CANCEL_CONFIRMED.ordinal.toLong())
+            require(Cbor.decode(confirmed.open(owner.box)).str(0) == "CR_STATE/CANCELLED")
+            require(runCatching { confirmed.open(Identity.new().box) }.isFailure)
+        }
         if (args[0] == "verify-progress") {
             var seq = receipt.control!!.num(3)
             for ((name, action) in listOf("ASSIGNED" to 0L, "ACCEPTED" to 1L, "IN_PROGRESS" to 2L)) {

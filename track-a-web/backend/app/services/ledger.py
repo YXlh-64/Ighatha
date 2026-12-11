@@ -64,7 +64,7 @@ def quantities_for(db: Session, needs: list[Need]) -> dict[uuid.UUID, NeedQuanti
     d = delivered_by_need(db, ids)
     r = reserved_by_need(db, ids)
     pending = dict(db.execute(select(Reservation.need_id, func.sum(
-        FieldCustody.issued-FieldCustody.delivered-FieldCustody.returned))
+        FieldCustody.issued-FieldCustody.delivered-FieldCustody.returned-FieldCustody.lost))
         .join(Reservation, Reservation.id==FieldCustody.reservation_id)
         .where(Reservation.need_id.in_(ids)).group_by(Reservation.need_id)).all())
     quantities = {n.id: compute(n.quantity, d.get(n.id, 0), r.get(n.id, 0)) for n in needs}

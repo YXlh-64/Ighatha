@@ -1,13 +1,15 @@
+import {ReviewReservations} from './StockRequests'
 import { useRef, useState } from 'react'
-import { api, newId } from '../api'
+import { api, newId, request } from '../api'
 import { Empty, ErrorBox, Field, Id, Loading, useLoad } from '../components'
 import { useI18n } from '../i18n'
-import type { WarehouseRow } from '../types'
+import type { Item, Me, Org, WarehouseRow } from '../types'
 
 type Movement = {id:string; kind:string; item:string; item_ar:string; unit:string; quantity:number; at:string}
-export default function Warehouse() {
+export default function Warehouse({me}:{me:Me}) {
   const {t,lang,fmtTime}=useI18n()
-  const stock=useLoad(s=>api.get<WarehouseRow[]>('/warehouses',undefined,s),[])
+  const delegated=me.roles.includes('warehouse_manager')
+  const stock=useLoad(s=>delegated?api.get<WarehouseRow[]>('/warehouses',undefined,s):Promise.resolve([]),[delegated])
   const [site,setSite]=useState(''), [batch,setBatch]=useState(''), [offset,setOffset]=useState(0)
   const [action,setAction]=useState('receipt'), [qty,setQty]=useState(''), [reason,setReason]=useState('')
   const [busy,setBusy]=useState(false), [error,setError]=useState<unknown>()
@@ -48,11 +50,67 @@ export default function Warehouse() {
         <button disabled={busy || !reason.trim() || (action!=='quarantine' && !Number(qty))}>{t('common.save')}</button>
       </form> : <Empty/>}
     </div>}
-    {history.data && <div className="card"><h2>{t('stock.ledger')}</h2>{history.data.items.length===0 && <Empty/>}
+    {warehouse && <ReviewReservations key={warehouse.id} site={warehouse} reload={stock.reload}/>}
+    <WarehouseControls me={me} site={warehouse} reload={stock.reload}/>
+    {warehouse && history.data && <div className="card"><h2>{t('stock.ledger')}</h2>{history.data.items.length===0 && <Empty/>}
       <ul>{history.data.items.map(m=><li key={m.id}><bdi>{fmtTime(m.at)}</bdi> · {t('move.'+m.kind)} ·
         {' '}{lang==='ar'?m.item_ar:m.item} · <Id>{m.quantity} {m.unit}</Id></li>)}</ul>
       <button disabled={!offset} onClick={()=>setOffset(offset-25)}>{t('stock.prev')}</button>
       <button disabled={offset+25>=history.data.total} onClick={()=>setOffset(offset+25)}>{t('stock.next')}</button>
     </div>}
+  </section>
+}
+
+
+type AlertRow={kind:string;item:string;item_ar:string;quantity:number;unit:string;threshold?:number;batch?:string}
+
+function WarehouseControls({me,site,reload}:{me:Me;site?:WarehouseRow;reload:()=>void}) {
+  const {t,lang}=useI18n()
+  const items=useLoad(s=>api.get<Item[]>('/items',undefined,s),[])
+  const orgs=useLoad(s=>api.get<Org[]>('/organizations',undefined,s),[])
+  const alerts=useLoad(s=>site?api.get<AlertRow[]>('/warehouses/'+site.id+'/alerts',undefined,s):Promise.resolve([]),[site?.id,site?.version,site?.lots.map(l=>l.version).join(',')])
+  const [error,setError]=useState<unknown>(),[busy,setBusy]=useState(false),[notice,setNotice]=useState('')
+  const pendingReceipt=useRef({body:'',key:''})
+  function receiptKey(f:FormData) {
+    const body=JSON.stringify([site?.id,...f.entries()])
+    if(pendingReceipt.current.body!==body) pendingReceipt.current={body,key:newId()}
+    return pendingReceipt.current.key
+  }
+  async function save(e:React.FormEvent<HTMLFormElement>,fn:(f:FormData)=>Promise<unknown>) {
+    e.preventDefault();const form=e.currentTarget, f=new FormData(form)
+    setError(null);setNotice('');setBusy(true)
+    try {await fn(f);pendingReceipt.current.body='';form.reset();reload();items.reload();alerts.reload();setNotice(t('common.saved'))} catch(err){setError(err)} finally {setBusy(false)}
+  }
+  const products=<Field label={t('con.product')}><select name="item" required defaultValue=""><option value="">—</option>{items.data?.map(i=><option value={i.id} key={i.id}>{lang==='ar'?i.name_ar:i.name} · {i.unit}</option>)}</select></Field>
+  return <section className="card"><ErrorBox error={error||items.error||alerts.error||orgs.error} onRetry={()=>{items.reload();alerts.reload();orgs.reload()}}/>
+    {site && <><h2>{t('stock.alerts')}</h2>{alerts.data?.length===0?<Empty/>:<ul>{alerts.data?.map((a,i)=>
+      <li key={i}>{t('stock.'+a.kind)} · {lang==='ar'?a.item_ar:a.item} · {a.quantity} {a.unit} {a.threshold!==undefined && ' / '+a.threshold}</li>)}</ul>}
+    <details><summary>{t('stock.threshold')}</summary><form onSubmit={e=>void save(e,f=>request('PUT','/warehouses/'+site.id+'/threshold',{
+       item_id:f.get('item'),minimum:Number(f.get('min')),maximum:Number(f.get('max'))}))}>{products}
+       <Field label={t('stock.min')}><input type="number" name="min" min={0} max={1000000} required/></Field>
+       <Field label={t('stock.max')}><input type="number" name="max" min={0} max={1000000} required/></Field>
+       <button disabled={busy}>{t('common.save')}</button></form></details>
+    <details><summary>{t('stock.newLot')}</summary><form onSubmit={e=>void save(e,f=>api.post('/lots',{
+      warehouse_id:site.id,item_id:f.get('item'),quantity:Number(f.get('qty')),expires_at:f.get('expiry')?new Date(String(f.get('expiry'))+'T00:00:00Z').toISOString():null},
+      {idempotencyKey:receiptKey(f)}))}>{products}
+      <Field label={t('req.qty')}><input type="number" name="qty" min={1} max={1000000} required/></Field>
+      <Field label={t('con.expiry')}><input type="date" name="expiry"/></Field><button disabled={busy}>{t('common.save')}</button></form></details>
+    <details><summary>{t('stock.operatingDetails')}</summary><form key={site.id+site.version} onSubmit={e=>void save(e,f=>api.patch('/warehouses/'+site.id+'/location',{
+      expected_version:site.version,capacity_note:f.get('capacity'),operational_status:f.get('status'),address:f.get('address'),latitude:f.get('lat')?Number(f.get('lat')):null,longitude:f.get('lon')?Number(f.get('lon')):null}))}>
+      <Field label={t('stock.siteStatus')}><select name="status" defaultValue={site.operational_status}>
+        {['unknown','open','limited','closed'].map(v=><option key={v} value={v}>{t('site.'+v)}</option>)}</select></Field>
+      <Field label={t('stock.capacityNote')}><input name="capacity" maxLength={200} defaultValue={site.capacity_note??''}/></Field>
+      <Field label={t('stock.address')}><input name="address" maxLength={240} defaultValue={site.address??''}/></Field>
+      <Field label={t('vol.lat')}><input type="number" step="any" min={-90} max={90} name="lat" defaultValue={site.latitude??''}/></Field>
+      <Field label={t('vol.lon')}><input type="number" step="any" min={-180} max={180} name="lon" defaultValue={site.longitude??''}/></Field>
+      <button disabled={busy}>{t('common.save')}</button></form></details></>}
+    {me.roles.includes('warehouse_manager') && <details><summary>{t('stock.newItem')}</summary><form onSubmit={e=>void save(e,f=>api.post('/items',Object.fromEntries(f)))}>
+      {['code','name','name_ar','unit'].map(k=><Field key={k} label={t('stock.'+k)}><input name={k} required maxLength={k==='unit'?20:k==='code'?40:120}/></Field>)}
+      <Field label={t('req.category')}><select name="category">{['water','food','shelter','health','hygiene','clothing','other'].map(c=><option key={c} value={c}>{t('cat.'+c,c)}</option>)}</select></Field>
+      <button disabled={busy}>{t('common.save')}</button></form></details>}
+    {me.coordinator_orgs.length>0 && <details><summary>{t('stock.newSite')}</summary><form onSubmit={e=>void save(e,f=>api.post('/warehouses',Object.fromEntries(f)))}>
+      <Field label={t('admin.orgs')}><select name="org_id">{orgs.data?.filter(o=>me.coordinator_orgs.includes(o.id)).map(o=><option key={o.id} value={o.id}>{o.name}</option>)}</select></Field>
+      <Field label={t('stock.name')}><input name="name" required maxLength={120}/></Field><button disabled={busy}>{t('common.save')}</button></form></details>}
+    {notice && <p role="status">{notice}</p>}
   </section>
 }
