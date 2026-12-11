@@ -114,8 +114,8 @@ fun SettingsScreen(repo: Repository) {
         }
         note(
             t(
-                "Optional HTTPS address for the coordination gateway or backend. Queued encrypted packets upload automatically when internet is available.",
-                "عنوان HTTPS اختياري لبوابة التنسيق أو الخادم. تُرفع الحزم المشفّرة تلقائياً عند توفر الإنترنت.",
+                "Enable relay on Home and save the gateway’s HTTPS address here. This phone will upload queued requests automatically when it has internet.",
+                "فعّل الترحيل من الرئيسية واحفظ عنوان HTTPS للبوابة هنا. يرفع الهاتف الطلبات المحفوظة تلقائياً عند توفر الإنترنت.",
             )
         )
         OutlinedTextField(
@@ -209,58 +209,19 @@ private fun isValidHttpsGatewayUrl(url: String): Boolean =
         }
         .getOrDefault(false)
 
-private data class DemoNode(
-    val title: String,
-    val role: String,
-    val detail: String,
-    val liveStatus: String,
-    val isLiveActive: Boolean,
-)
-
-/**
- * Technical demonstration screen only — not part of the ordinary user workflow.
- * Visually illustrates multi-hop mesh propagation, node reception, live Wi-Fi Direct relay state,
- * and presenter responder controls.
- */
 @Composable
-fun NetworkDemoScreen(repo: Repository, openInbox: () -> Unit) {
-    val activity = requireNotNull(LocalActivity.current)
+internal fun RelayControls(repo: Repository) {
     val context = LocalContext.current
     val mesh by repo.mesh.collectAsState()
-    val ownCount by remember { repo.store.own() }.collectAsState(emptyList())
-    val carried by remember { repo.store.carried() }.collectAsState(0)
-    val forwarded by remember { repo.store.forwarded() }.collectAsState(0)
-    val scope = rememberCoroutineScope()
     var enabled by remember { mutableStateOf(repo.prefs.getBoolean("relay", false)) }
     var denied by remember { mutableStateOf(false) }
-    var cleared by remember { mutableStateOf(false) }
-    var selectedStep by rememberSaveable { mutableIntStateOf(0) }
-
-    var gatewayUrl by remember { mutableStateOf(repo.gatewayUrl) }
-    var lastSyncPref by remember { mutableLongStateOf(repo.prefs.getLong("lastSync", 0L)) }
-    var gatewayRejected by remember {
-        mutableStateOf(repo.prefs.getBoolean("gatewayRejected", false))
-    }
-
     DisposableEffect(repo.prefs) {
-        val prefListener =
-            SharedPreferences.OnSharedPreferenceChangeListener { prefs, key ->
-                when (key) {
-                    "gateway", "deploymentGatewayEnabled" -> gatewayUrl = repo.gatewayUrl
-                    "lastSync" -> lastSyncPref = prefs.getLong("lastSync", 0L)
-                    "gatewayRejected" -> gatewayRejected = prefs.getBoolean("gatewayRejected", false)
-                    "relay" -> enabled = prefs.getBoolean("relay", false)
-                }
-            }
-        repo.prefs.registerOnSharedPreferenceChangeListener(prefListener)
-        onDispose { repo.prefs.unregisterOnSharedPreferenceChangeListener(prefListener) }
+        val listener = SharedPreferences.OnSharedPreferenceChangeListener { prefs, key ->
+            if (key == "relay") enabled = prefs.getBoolean("relay", false)
+        }
+        repo.prefs.registerOnSharedPreferenceChangeListener(listener)
+        onDispose { repo.prefs.unregisterOnSharedPreferenceChangeListener(listener) }
     }
-
-    // Presenter responder state
-    var credential by remember { mutableStateOf(false) }
-    var imported by remember { mutableIntStateOf(0) }
-    var busy by remember { mutableStateOf(false) }
-    LaunchedEffect(Unit) { credential = withContext(Dispatchers.IO) { repo.responder() != null } }
 
     fun enable() {
         runCatching {
@@ -287,6 +248,127 @@ fun NetworkDemoScreen(repo: Repository, openInbox: () -> Unit) {
                 enable()
             else denied = true
         }
+    note(
+        when {
+            !enabled -> t(
+                "Enable relay to send and carry encrypted requests automatically over nearby Wi-Fi Direct. This uses battery while active.",
+                "فعّل الترحيل لإرسال الطلبات المشفّرة وحملها تلقائياً عبر Wi-Fi Direct مع الهواتف القريبة. يستهلك الترحيل البطارية أثناء تشغيله.",
+            )
+            mesh.peers > 0 -> t("Connected peers: ${mesh.peers}", "الأجهزة المتصلة: ${mesh.peers}")
+            mesh.active -> t("Relay is waiting for a nearby phone.", "الترحيل بانتظار هاتف قريب.")
+            else -> t("Relay enabled. Waiting for Wi-Fi Direct.", "الترحيل مفعّل. بانتظار Wi-Fi Direct.")
+        }
+    )
+    WideButton(
+        if (enabled) t("Pause relay", "إيقاف الترحيل") else t("Enable relay", "تفعيل الترحيل"),
+        {
+            if (enabled) {
+                repo.prefs.edit().putBoolean("relay", false).apply()
+                context.stopService(Intent(context, RelayService::class.java))
+                enabled = false
+                denied = false
+                repo.mesh.value = MeshState(sync = mesh.sync)
+            } else {
+                val needed = radioPermissions().toMutableList()
+                if (Build.VERSION.SDK_INT >= 33) needed += Manifest.permission.POST_NOTIFICATIONS
+                val missing =
+                    needed.filter {
+                        context.checkSelfPermission(it) != PackageManager.PERMISSION_GRANTED
+                    }
+                if (missing.isEmpty()) enable() else perm.launch(missing.toTypedArray())
+            }
+        },
+    )
+    if (denied || enabled && mesh.fault.isNotEmpty())
+        Panel {
+            note(
+                when (if (denied) "permission" else mesh.fault) {
+                    "location" -> t(
+                        "Turn on Android Location so Wi-Fi Direct can discover nearby phones.",
+                        "فعّل الموقع في إعدادات أندرويد ليتمكن Wi-Fi Direct من اكتشاف الهواتف القريبة.",
+                    )
+                    "radio" ->
+                        t(
+                            "Turn on Wi-Fi to discover nearby phones over Wi-Fi Direct.",
+                            "فعّل الواي فاي لاكتشاف الهواتف القريبة عبر Wi-Fi Direct.",
+                        )
+                    "permission" ->
+                        t(
+                            "Allow the requested nearby-device or location permission in Android settings.",
+                            "اسمح بإذن الأجهزة القريبة أو الموقع المطلوب في إعدادات أندرويد.",
+                        )
+                    else ->
+                        t(
+                            "Wi-Fi Direct unavailable. Check Wi-Fi and location settings. Discovery will retry.",
+                            "تعذر تشغيل Wi-Fi Direct. تحقق من الواي فاي والموقع. ستُعاد المحاولة.",
+                        )
+                }
+            )
+            TextButton({
+                context.startActivity(
+                    if (denied || mesh.fault == "permission")
+                        Intent(
+                            Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                            android.net.Uri.parse("package:" + context.packageName),
+                        )
+                    else if (mesh.fault == "location") Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS)
+                    else Intent(Settings.ACTION_SETTINGS)
+                )
+            }) {
+                Text(t("Open phone settings", "فتح إعدادات الهاتف"))
+            }
+        }
+}
+
+private data class DemoNode(
+    val title: String,
+    val role: String,
+    val detail: String,
+    val liveStatus: String,
+    val isLiveActive: Boolean,
+)
+
+/**
+ * Technical demonstration screen only — not part of the ordinary user workflow.
+ * Visually illustrates multi-hop mesh propagation, node reception, live Wi-Fi Direct relay state,
+ * and presenter responder controls.
+ */
+@Composable
+fun NetworkDemoScreen(repo: Repository, openInbox: () -> Unit) {
+    val activity = requireNotNull(LocalActivity.current)
+    val mesh by repo.mesh.collectAsState()
+    val ownCount by remember { repo.store.own() }.collectAsState(emptyList())
+    val carried by remember { repo.store.carried() }.collectAsState(0)
+    val forwarded by remember { repo.store.forwarded() }.collectAsState(0)
+    val scope = rememberCoroutineScope()
+    var cleared by remember { mutableStateOf(false) }
+    var selectedStep by rememberSaveable { mutableIntStateOf(0) }
+
+    var gatewayUrl by remember { mutableStateOf(repo.gatewayUrl) }
+    var lastSyncPref by remember { mutableLongStateOf(repo.prefs.getLong("lastSync", 0L)) }
+    var gatewayRejected by remember {
+        mutableStateOf(repo.prefs.getBoolean("gatewayRejected", false))
+    }
+
+    DisposableEffect(repo.prefs) {
+        val prefListener =
+            SharedPreferences.OnSharedPreferenceChangeListener { prefs, key ->
+                when (key) {
+                    "gateway", "deploymentGatewayEnabled" -> gatewayUrl = repo.gatewayUrl
+                    "lastSync" -> lastSyncPref = prefs.getLong("lastSync", 0L)
+                    "gatewayRejected" -> gatewayRejected = prefs.getBoolean("gatewayRejected", false)
+                }
+            }
+        repo.prefs.registerOnSharedPreferenceChangeListener(prefListener)
+        onDispose { repo.prefs.unregisterOnSharedPreferenceChangeListener(prefListener) }
+    }
+
+    // Presenter responder state
+    var credential by remember { mutableStateOf(false) }
+    var imported by remember { mutableIntStateOf(0) }
+    var busy by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) { credential = withContext(Dispatchers.IO) { repo.responder() != null } }
+
     val picker =
         rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
             if (uri != null) {
@@ -312,7 +394,6 @@ fun NetworkDemoScreen(repo: Repository, openInbox: () -> Unit) {
                 }
             }
         }
-    LaunchedEffect(mesh) { enabled = repo.prefs.getBoolean("relay", false) }
 
     val syncTime = maxOf(mesh.sync, lastSyncPref)
     val gatewayConfigured = gatewayUrl.isNotBlank()
@@ -436,7 +517,7 @@ fun NetworkDemoScreen(repo: Repository, openInbox: () -> Unit) {
             Text(t("Live Wi-Fi Direct relay", "الترحيل المباشر عبر Wi-Fi Direct"), color = Lime, fontSize = 13.sp)
             Text(
                 when {
-                    !mesh.active -> t("Paused", "متوقف")
+                    !mesh.active -> t("Relay inactive", "الترحيل غير نشط")
                     mesh.peers == 0 -> t("Waiting for peers", "بانتظار الأجهزة")
                     else -> t("Connected", "متصل")
                 },
@@ -450,60 +531,7 @@ fun NetworkDemoScreen(repo: Repository, openInbox: () -> Unit) {
             )
         }
     }
-    WideButton(
-        if (enabled) t("Pause relay", "إيقاف الترحيل") else t("Enable relay", "تفعيل الترحيل"),
-        {
-            if (enabled) {
-                repo.prefs.edit().putBoolean("relay", false).apply()
-                context.stopService(Intent(context, RelayService::class.java))
-                enabled = false
-                denied = false
-                repo.mesh.value = MeshState(sync = mesh.sync)
-            } else {
-                val needed = radioPermissions().toMutableList()
-                if (Build.VERSION.SDK_INT >= 33) needed += Manifest.permission.POST_NOTIFICATIONS
-                val missing =
-                    needed.filter {
-                        context.checkSelfPermission(it) != PackageManager.PERMISSION_GRANTED
-                    }
-                if (missing.isEmpty()) enable() else perm.launch(missing.toTypedArray())
-            }
-        },
-    )
-    if (denied || mesh.fault.isNotEmpty())
-        Panel {
-            note(
-                when (if (denied) "permission" else mesh.fault) {
-                    "radio" ->
-                        t(
-                            "Turn on Wi-Fi to discover nearby phones over Wi-Fi Direct.",
-                            "فعّل الواي فاي لاكتشاف الهواتف القريبة عبر Wi-Fi Direct.",
-                        )
-                    "permission" ->
-                        t(
-                            "Allow nearby Wi-Fi devices in app permissions. Android 12 and below also need location permission and location services.",
-                            "اسمح بإذن الأجهزة القريبة. يتطلب Android 12 وما دونه إذن الموقع وتفعيل خدمة الموقع.",
-                        )
-                    else ->
-                        t(
-                            "Wi-Fi Direct unavailable. Check Wi-Fi and location settings. Discovery will retry.",
-                            "تعذر تشغيل Wi-Fi Direct. تحقق من الواي فاي والموقع. ستُعاد المحاولة.",
-                        )
-                }
-            )
-            TextButton({
-                context.startActivity(
-                    if (denied || mesh.fault == "permission")
-                        Intent(
-                            Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
-                            android.net.Uri.parse("package:" + context.packageName),
-                        )
-                    else Intent(Settings.ACTION_SETTINGS)
-                )
-            }) {
-                Text(t("Open phone settings", "فتح إعدادات الهاتف"))
-            }
-        }
+    RelayControls(repo)
 
     // Live Telemetry Summary
     Panel {

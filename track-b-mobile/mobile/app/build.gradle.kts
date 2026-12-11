@@ -26,8 +26,8 @@ android {
         applicationId = "dz.connectedrelief.app"
         minSdk = 26
         targetSdk = 36
-        versionCode = 5
-        versionName = "1.4"
+        versionCode = 6
+        versionName = "1.4.1"
         buildConfigField("String", "GATEWAY_ORIGIN", "\"$gatewayOrigin\"")
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }

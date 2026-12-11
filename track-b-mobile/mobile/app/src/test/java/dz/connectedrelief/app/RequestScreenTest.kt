@@ -87,6 +87,7 @@ class RequestScreenTest {
     @Test
     @Config(qualifiers = "en")
     fun sosQuickFlowSavesWithoutLongFormAndDisplaysTimeline() {
+        ui.onNodeWithText("Enable relay").assertExists()
         capture("android-home-en")
         ui.onNodeWithText("Send an SOS").performClick()
         ui.onNodeWithText("Send SOS").assertIsDisplayed()
@@ -104,6 +105,10 @@ class RequestScreenTest {
         ui.waitUntil(10000) {
             ui.onAllNodesWithText("Request progress").fetchSemanticsNodes().isNotEmpty()
         }
+        org.robolectric.Shadows.shadowOf(ui.activity.application).grantPermissions(*radioPermissions())
+        ui.onNodeWithText("Enable relay").performScrollTo().performClick()
+        ui.onNodeWithText("Pause relay").assertExists()
+        assertTrue(repo.prefs.getBoolean("relay", false))
         capture("android-saved-en")
         ui.onNodeWithText("Saved locally").assertExists()
         ui.onNodeWithText("Relayed").assertExists()

@@ -1185,6 +1185,7 @@ fun RequestDetail(
     )
 
     // Visual request tracking timeline
+    if (row.own && !row.confirmed && now < row.expires) RelayControls(repo)
     RequestTimeline(row, history, revisions, now)
 
     if (row.own && responses.any { it.authority })

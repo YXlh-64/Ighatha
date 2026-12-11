@@ -306,6 +306,7 @@ private fun App(repo: Repository, receiptKey: String?) {
                                 )
                                 ActionCard(urgent = true) { startForm(Incident.SOS.ordinal) }
                                 ActionCard(urgent = false) { startForm(Incident.AID.ordinal) }
+                                RelayControls(repo)
                                 section(t("Latest request", "أحدث طلب"))
                                 if (own.isEmpty())
                                     Panel {
