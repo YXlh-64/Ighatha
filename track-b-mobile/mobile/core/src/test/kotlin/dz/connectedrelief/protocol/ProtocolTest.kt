@@ -204,6 +204,35 @@ class ProtocolTest {
     }
 
     @Test
+    fun receiptQueuedDuringInventoryThrottleIsOfferedOnTheSameContact() = blocking {
+        val folder = java.nio.file.Files.createTempDirectory("receipt-offer").toFile()
+        try {
+            val disk = Disk(folder)
+            val frames = mutableListOf<ByteArray>()
+            var clock = 0L
+            val session = Exchange(disk, { clock }, { frames.add(it) })
+            session.start()
+            session.receive(frames.removeAt(0))
+            val target = make()
+            disk.add(target, 11)
+            clock = 100
+            session.tick(changed = true)
+            frames.clear()
+            val receipt = Event.response(backend, dir, target, source.encryption, Action.RECEIVED, 1, "", time)
+            disk.add(receipt, 12)
+            clock = 200
+            session.tick(changed = true)
+            assertTrue(frames.isEmpty())
+            clock = 1100
+            session.tick()
+            val rows = Frame.read(frames.single()).second.items(1)
+            assertTrue(rows.any { ((it as List<*>)[0] as ByteArray).contentEquals(receipt.header.bytes(1)) })
+        } finally {
+            folder.deleteRecursively()
+        }
+    }
+
+    @Test
     fun threeNodeDelayedDeliveryAndReturnAfterRestart() = blocking {
         val root = java.nio.file.Files.createTempDirectory("relief-test").toFile()
         try {

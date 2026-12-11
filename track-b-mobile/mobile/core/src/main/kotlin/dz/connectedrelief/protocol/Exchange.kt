@@ -65,6 +65,7 @@ class Exchange(
     private var offset = 0
     private var nextPage = 0L
     private var lastUrgent = -2000L
+    private var inventoryChanged = false
     private val offered = linkedSetOf<String>()
     private val wants = linkedMapOf<String, String>()
     private val outbound = ArrayDeque<String>()
@@ -86,6 +87,7 @@ class Exchange(
 
     suspend fun tick(changed: Boolean = false) {
         val now = clock()
+        if (changed) inventoryChanged = true
         if (!ready) {
             require(now - started < 10000)
             return
@@ -100,7 +102,7 @@ class Exchange(
             }
         }
         if (pending == null) nextData()
-        val urgent = changed && now < nextPage && now - lastUrgent >= 1000
+        val urgent = inventoryChanged && now < nextPage && now - lastUrgent >= 1000
         if (!urgent && now < nextPage) return
         val pageOffset = if (urgent) 0 else offset
         val page = spool.page(pageOffset)
@@ -112,6 +114,7 @@ class Exchange(
         }
         while (offered.size > 96) offered.remove(offered.first())
         send(Frame.pack(2, mapOf(0 to pageOffset, 1 to rows, 2 to if (more) 1 else 0)))
+        if (pageOffset == 0) inventoryChanged = false
         // Urgent re-advertisements do not rewind or delay regular pagination.
         if (urgent) {
             lastUrgent = now
