@@ -12,3 +12,7 @@ models
 *.gguf
 docs
 **/*.tsbuildinfo
+
+# The dashboard build uses neither the Android project nor its local demo keys.
+mobile
+.venv

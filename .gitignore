@@ -13,3 +13,18 @@ models/
 *.gguf
 .DS_Store
 *.tsbuildinfo
+
+# Android local configuration, build products and demo credentials
+.gradle/
+.kotlin/
+build/
+local.properties
+.idea/
+*.iml
+*.apk
+mobile/.demo/
+*.crkey
+*.seed
+*.keystore
+*.jks
+.ruff_cache/

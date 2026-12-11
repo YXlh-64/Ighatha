@@ -1,0 +1,196 @@
+package dz.connectedrelief.app
+
+import androidx.compose.foundation.*
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.*
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.*
+import androidx.compose.ui.graphics.drawscope.*
+import androidx.compose.ui.graphics.vector.PathParser
+import androidx.compose.ui.text.font.*
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.*
+import dz.connectedrelief.protocol.*
+
+val Pine = Color(0xff164c40)
+val Ink = Color(0xff173a32)
+val Paper = Color(0xfff6f7f1)
+val Muted = Color(0xff48655b)
+val Line = Color(0xffcdd8cf)
+val Lime = Color(0xffd5f5a6)
+val Brick = Color(0xffa6382d)
+val LocalArabic = compositionLocalOf { false }
+
+@Composable fun t(en: String, ar: String) = if (LocalArabic.current) ar else en
+
+@Composable
+fun heading(text: String) =
+    Text(text, color = Ink, fontSize = 29.sp, lineHeight = 35.sp, fontWeight = FontWeight.Bold)
+
+@Composable
+fun section(text: String) =
+    Text(text, color = Ink, fontSize = 19.sp, lineHeight = 25.sp, fontWeight = FontWeight.SemiBold)
+
+@Composable fun note(text: String) = Text(text, color = Muted, fontSize = 14.sp, lineHeight = 21.sp)
+
+val shape = RoundedCornerShape(18.dp)
+
+private val glyphs =
+    mapOf(
+        "home" to "M3 10 L12 3 L21 10 M5 9 V21 H10 V15 H14 V21 H19 V9",
+        "list" to
+            "M6 3 H18 Q20 3 20 5 V20 Q20 22 18 22 H6 Q4 22 4 20 V5 Q4 3 6 3 Z M8 8 H16 M8 12 H16 M8 16 H13",
+        "mesh" to
+            "M5 17 L12 6 L19 17 Z M2 17 A3 3 0 1 0 8 17 A3 3 0 1 0 2 17 M9 5 A3 3 0 1 0 15 5 A3 3 0 1 0 9 5 M16 17 A3 3 0 1 0 22 17 A3 3 0 1 0 16 17",
+        "settings" to
+            "M3 6 H12 M16 6 H21 M3 12 H6 M10 12 H21 M3 18 H14 M18 18 H21 M12 3 V9 M6 9 V15 M14 15 V21",
+        "aid" to "M3 8 L12 3 L21 8 V17 L12 22 L3 17 Z M3 8 L12 13 L21 8 M12 13 V22 M7 6 L16 11",
+        "sos" to "M5 17 V13 A7 7 0 0 1 19 13 V17 M3 18 H21 V21 H3 Z M12 1 V3 M2 5 L4 7 M22 5 L20 7",
+        "arrow" to "M5 12 H19 M13 6 L19 12 L13 18",
+        "back" to "M19 12 H5 M11 6 L5 12 L11 18",
+        "radio" to
+            "M12 14 V21 M8 21 H16 M10 11 A2 2 0 1 0 14 11 A2 2 0 1 0 10 11 M7 6 Q2 11 7 16 M17 6 Q22 11 17 16 M4 3 Q-3 11 4 19 M20 3 Q27 11 20 19",
+        "pin" to
+            "M12 22 Q4 14 4 9 A8 8 0 1 1 20 9 Q20 14 12 22 Z M9 9 A3 3 0 1 0 15 9 A3 3 0 1 0 9 9",
+        "check" to "M3 12 L9 18 L21 5",
+        "lock" to "M6 10 H18 V21 H6 Z M8 10 V7 A4 4 0 0 1 16 7 V10 M12 14 V17",
+    )
+
+@Composable
+fun Glyph(name: String, color: Color, dp: Int = 24) {
+    val path = remember(name) { PathParser().parsePathString(glyphs.getValue(name)).toPath() }
+    val flip = LocalArabic.current && name in listOf("back", "arrow")
+    Canvas(Modifier.size(dp.dp)) {
+        scale(size.width / 24f, size.height / 24f, Offset.Zero) {
+            if (flip) {
+                translate(24f, 0f) {
+                    scale(-1f, 1f, Offset.Zero) {
+                        drawPath(
+                            path,
+                            color,
+                            style = Stroke(1.7f, cap = StrokeCap.Round, join = StrokeJoin.Round),
+                        )
+                    }
+                }
+            } else
+                drawPath(
+                    path,
+                    color,
+                    style = Stroke(1.7f, cap = StrokeCap.Round, join = StrokeJoin.Round),
+                )
+        }
+    }
+}
+
+@Composable
+fun Brand() {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(9.dp),
+    ) {
+        Canvas(Modifier.size(32.dp).background(Pine, RoundedCornerShape(9.dp))) {
+            val u = size.width / 32
+            drawLine(Lime, Offset(16 * u, 7 * u), Offset(16 * u, 25 * u), 5 * u)
+            drawLine(Lime, Offset(7 * u, 16 * u), Offset(25 * u, 16 * u), 5 * u)
+        }
+        Text(
+            t("Connected Relief", "إغاثة متصلة"),
+            fontSize = 19.sp,
+            color = Ink,
+            fontWeight = FontWeight.Bold,
+        )
+    }
+}
+
+@Composable
+fun SignalArt(modifier: Modifier = Modifier) {
+    Canvas(modifier) {
+        val u = size.minDimension / 130f
+        val c = center
+        for (r in listOf(19f, 35f, 51f, 67f, 83f)) drawCircle(
+            Lime.copy(alpha = 0.22f),
+            r * u,
+            c,
+            style = Stroke(1.1f * u),
+        )
+        drawLine(
+            Lime.copy(alpha = .28f),
+            Offset(c.x - 65 * u, c.y + 29 * u),
+            Offset(c.x + 58 * u, c.y - 26 * u),
+            1.2f * u,
+        )
+        drawCircle(Lime, 4.5f * u, Offset(c.x + 32 * u, c.y - 14 * u))
+        drawCircle(Lime, 3f * u, Offset(c.x - 47 * u, c.y + 21 * u))
+        drawCircle(Lime.copy(alpha = .25f), 11 * u, c)
+        drawCircle(Lime, 5 * u, c)
+    }
+}
+
+@Composable
+fun actionName(a: Action) =
+    when (a) {
+        Action.RECEIVED -> t("Received", "تم الاستلام")
+        Action.ACCEPTED -> t("Accepted", "تم القبول")
+        Action.IN_PROGRESS -> t("Intervention started", "بدأ التدخل")
+        Action.RESOLVED -> t("Outcome recorded", "سُجلت النتيجة")
+        Action.REASSESS -> t("Reassessment required", "يلزم إعادة التقييم")
+        Action.CANCEL_CONFIRMED -> t("Cancellation confirmed", "تأكد الإلغاء")
+    }
+
+@Composable
+fun typeName(type: Int) =
+    if (type == 0) t("Distress call", "نداء استغاثة") else t("Aid request", "طلب مساعدة")
+
+@Composable
+fun status(row: IncidentRow) =
+    when {
+        row.confirmed -> t("Destination confirmed", "تأكد الاستلام لدى الوجهة")
+        row.reported -> t("Stored by a relay", "أبلغ جهاز وسيط عن الحفظ")
+        else -> t("Saved on this phone", "محفوظ على هذا الهاتف")
+    }
+
+@Composable
+fun stamp(seconds: Long): String {
+    val locale =
+        if (LocalArabic.current) java.util.Locale.forLanguageTag("ar-DZ")
+        else java.util.Locale.ENGLISH
+    return java.text.DateFormat.getDateTimeInstance(
+            java.text.DateFormat.MEDIUM,
+            java.text.DateFormat.SHORT,
+            locale,
+        )
+        .format(java.util.Date(seconds * 1000))
+}
+
+@Composable
+fun Panel(content: @Composable ColumnScope.() -> Unit) {
+    Column(
+        Modifier.fillMaxWidth()
+            .background(Color.White, shape)
+            .border(1.dp, Line, shape)
+            .padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+        content = content,
+    )
+}
+
+@Composable
+fun WideButton(
+    title: String,
+    onClick: () -> Unit,
+    enabled: Boolean = true,
+    urgent: Boolean = false,
+) {
+    Button(
+        onClick,
+        Modifier.fillMaxWidth().heightIn(min = 52.dp),
+        enabled = enabled,
+        shape = RoundedCornerShape(13.dp),
+        colors = ButtonDefaults.buttonColors(containerColor = if (urgent) Brick else Pine),
+    ) {
+        Text(title, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center)
+    }
+}
