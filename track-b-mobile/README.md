@@ -26,7 +26,7 @@ This is a training app. Use synthetic incidents and landmarks. It does not conta
    adb install -r mobile/app/build/outputs/apk/debug/app-debug.apk
    ```
 
-5. Open **Connected Relief**. The app supports Android 8.0 (API 26) or later. Phone-to-phone relay also needs Google Play services, Bluetooth and Wi-Fi. Use **Settings → Language** to switch between English and العربية.
+5. Open **Connected Relief**. The app supports Android 8.0 (API 26) or later. Phone-to-phone relay needs Wi-Fi Direct support and Wi-Fi enabled on both phones. Install the Wi-Fi Direct build on every participant. Use **Settings → Language** to switch between English and العربية.
 
 For Android Studio development, provision the group in step 3 first, open the `mobile/` directory in Studio, select JDK 17 or 21 for Gradle, then run the **app** configuration. If a terminal build fails with a bare Java version such as `27.0.1.0.3`, check `./mobile/gradlew -p mobile --version` and point `JAVA_HOME` at JDK 17 or 21.
 
@@ -35,34 +35,34 @@ For Android Studio development, provision the group in step 3 first, open the `m
 | Role | How to try it |
 | --- | --- |
 | Civilian | Open **Send an SOS** or **Request aid** on a fresh install. No account is required. |
-| Relay volunteer | Open **Network → Enable relay** and grant the requested permissions. Any participating phone can carry encrypted packets. |
-| Field responder | Privately transfer `mobile/.demo/private/responder-1.crkey` to the designated phone. Open **Settings → Field responder → Import credential**, select that file, then choose **Open responder inbox**. Remove the transfer copy after import. |
+| Relay volunteer | Open **Training demo → Enable relay** and grant the requested permissions. Any participating phone can carry encrypted packets. |
+| Field responder | Privately transfer `mobile/.demo/private/responder-1.crkey` to the designated phone. Open **Training demo → Import credential**, select that file, then choose **Open responder inbox**. Remove the transfer copy after import. |
 | Optional coordination gateway | For the dashboard, start the [native integrated receiver](../track-a-web/README.md#integrated-android-gateway-on-a-private-lan) with the same group as the APK. The standalone reference receiver is also available. |
 
 Provisioning issues one responder credential by default and a signed directory valid for 90 days. For a new group with two responders, use `python tools/provision.py --responders 2` at the provisioning step. The APK packages only the public directory and root public key. Keep the private directory on the organizer’s computer and distribute each responder’s credential only to its assigned phone.
 
 ## One-phone check
 
-1. Disconnect the phone from the internet. Choose **Send an SOS**, set the count to **1**, and enter **Training tent A** as the nearby landmark. Tap **Review request → Confirm and save**. The request should show **Saved on this phone**.
+1. Disconnect the phone from the internet. Choose **Send an SOS**, select an emergency priority, then tap **Send SOS → Confirm and save**. The request timeline should show **Saved locally**.
 2. Close and reopen the app. Open **Requests**, select the incident, then **Update request**. Change the count to **2**, review, and save. Reopen the incident to check the updated count. Choose **Request cancellation** and confirm. The history should show **Cancellation requested**.
-3. With internet still disconnected, enable Bluetooth and Wi-Fi. Choose **Network → Enable relay** and grant the requested permissions. With one phone, expect **Waiting for peers** and **0 connected peers**. Use a fresh request for the delivery drill below.
+3. With internet still disconnected, enable Wi-Fi. Choose **Training demo → Enable relay** and grant the requested permissions. With one phone, expect **Waiting for peers** and **0 connected peers**. Use a fresh request for the delivery drill below.
 
 ## Three-phone drill
 
-Install the same APK on A (sender), B (relay) and C (responder). Provision C using the table above. Keep mobile data and internet access off, and local Bluetooth and Wi-Fi on.
+Install the same APK on A (sender), B (relay) and C (responder). Provision C using the table above. Keep mobile data and internet access off, and Wi-Fi on.
 
 | Step | What to do | What to check |
 | --- | --- | --- |
-| 1. A meets B | Leave C’s relay paused. Enable relay on A and B. On A create and confirm a fresh SOS with a synthetic landmark. | A progresses from **Saved on this phone** to **Stored by a relay**. |
-| 2. B carries the request | Pause A’s relay. Close and reopen the app on B, then check **Network**. | B still has the packet in its relay queue. |
-| 3. B meets C | With A still paused, enable relay on B and C. On C open **Settings → Open responder inbox**, select the request, accept it, start the intervention and record a synthetic outcome. | C can read the landmark and record its actions. Allow B and C to exchange the signed updates before separating them. |
+| 1. A meets B | Leave C’s relay paused. Enable relay on A and B. On A create and confirm a fresh synthetic SOS. | A progresses from **Saved on this phone** to **Stored by a relay**. |
+| 2. B carries the request | Pause A’s relay. Close and reopen the app on B, then check **Training demo**. | B still has the packet in its relay queue. |
+| 3. B meets C | With A still paused, enable relay on B and C. On C open **Training demo → Open responder inbox**, select the request, accept it, start the intervention and record a synthetic outcome. | C can read the SOS and record its actions. Allow B and C to exchange the signed updates before separating them. |
 | 4. B returns to A | Pause C and bring B back to A. Re-enable A’s relay and open the incident under **Requests**. | A shows **Destination confirmed** for the request revision and displays the responder’s actions and outcome. |
 
 **Stored by a relay** means another phone reported saving a copy. **Destination confirmed** means the source verified a signed receipt from an authorized destination for that revision. A field action is provisional. A cancellation reaches other phones on later encounters and cannot recall a copy already read.
 
 ### Two-phone test with the web platform
 
-1. Install the same updated APK on both phones and enable relay on both. On **B**, the phone with internet, save the platform’s current HTTPS address under **Settings → Coordination gateway**. A can stay offline throughout. Keep Bluetooth and Wi-Fi enabled for Nearby on both phones.
+1. Install the same updated APK on both phones and enable relay on both. On **B**, the phone with internet, save the platform’s current HTTPS address under **Settings → Gateway / Backend address**. A can stay offline throughout. Keep Wi-Fi enabled for the Wi-Fi Direct encounter on both phones.
 2. On **A**, create a synthetic SOS while near B. Wait for **Stored by a relay**. You can now separate the phones. Check for the case in the web inbox while B is online.
 3. Bring B back near A with relay still enabled. Open the original request on A. It changes to **Destination confirmed** when the signed receipt arrives. With notifications enabled, A also gets a request update. The phones may exchange the receipt immediately if they stayed nearby. While A is out of range, a later meeting with a phone carrying the receipt is necessary.
 
@@ -70,8 +70,8 @@ Install the same APK on A (sender), B (relay) and C (responder). Provision C usi
 
 ```mermaid
 flowchart LR
-    A["Sender · Compose forms and Room"] <-->|"Nearby Connections"| B["Relay · persistent encrypted queue"]
-    B <-->|"Later Nearby encounter"| C["Field responder · inbox and signed replies"]
+    A["Sender · Compose forms and Room"] <-->|"Wi-Fi Direct / TCP"| B["Relay · persistent encrypted queue"]
+    B <-->|"Later Wi-Fi Direct encounter"| C["Field responder · inbox and signed replies"]
     B <-->|"HTTPS when reachable"| G["Coordination platform · PostgreSQL"]
 ```
 
@@ -95,14 +95,14 @@ python tools/gateway.py --host YOUR_LAN_IP --port 8443 \
   --cert /path/to/fullchain.pem --key /path/to/tls-key.pem
 ```
 
-On a phone with relay enabled, enter the matching HTTPS origin under **Settings → Coordination gateway**. Check **Network** for the last successful sync and the source incident for its signed receipt. The reference receiver stores its own SQLite database. To see the same request in the web dashboard and send signed staff updates, point the phone at the [integrated PostgreSQL gateway](../track-a-web/README.md#integrated-android-gateway-on-a-private-lan).
+On a phone with relay enabled, enter the matching HTTPS origin under **Settings → Gateway / Backend address**. Check **Training demo** for the last successful sync and the source incident for its signed receipt. The reference receiver stores its own SQLite database. To see the same request in the web dashboard and send signed staff updates, point the phone at the [integrated PostgreSQL gateway](../track-a-web/README.md#integrated-android-gateway-on-a-private-lan).
 
 ## Libraries and tools
 
 | Component | Libraries and tools used |
 | --- | --- |
 | Android app | Kotlin 2.1.21, Jetpack Compose and Material 3 for English and Arabic RTL screens, coroutines for asynchronous work, Room 2.7.2 with KSP for persistent queues, Android Keystore for device-local keys. |
-| Offline transport | Google Play services Nearby Connections 19.3.0 with `P2P_CLUSTER`. A foreground service advertises and discovers peers while relay is enabled. |
+| Offline transport | Android Wi-Fi Direct (`WifiP2pManager`), DNS-SD service discovery and length-framed TCP. A foreground service exchanges encrypted packets while relay is enabled. |
 | Wire protocol | Kotlin/JVM, Bouncy Castle 1.84, bounded canonical CBOR, Ed25519 signatures, AES-256-GCM encryption and RFC 9180 HPKE for recipient key wrapping. |
 | Provisioning and reference receiver | Python, cbor2, cryptography and PyCryptodome, plus standard-library HTTPS and SQLite. |
 | Build and verification | Gradle wrapper 8.13, Android Gradle Plugin 8.10.1, Android SDK, ADB, JUnit 4, Robolectric, Compose UI tests and AndroidX Test. OpenAI Codex assisted with Track B implementation, testing and documentation. |

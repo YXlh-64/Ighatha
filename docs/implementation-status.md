@@ -129,6 +129,12 @@ The Android debug build and host suites passed with nine protocol tests and seve
 
 The encounters were simulated. No physical phones were attached for a radio or lock-screen test. The [two-phone walkthrough](../track-b-mobile/README.md#two-phone-test-with-the-web-platform) covers the gateway address, radio settings and expected on-device states.
 
+### Android 1.4 Wi-Fi Direct integration
+
+Both phones need version 1.4 for this test. The redesigned Android app discovers peers with Wi-Fi Direct and exchanges the existing encrypted messages over TCP. The gateway still submits requests over HTTPS. The sender shows destination confirmation after it receives and verifies a signed receipt.
+
+The debug APK built successfully. All 9 core tests and 21 Android tests passed in the ordinary run. The remaining Android test requires a live gateway and passed in a separate run against HTTPS and PostgreSQL. That test exercised a simulated multi-hop exchange, a carrier restart and the return of a signed update. The independent protocol interoperability check and all 8 platform interoperability cases also passed. Wi-Fi Direct group formation and delivery on physical phones remain unverified. See the [two-phone walkthrough](../track-b-mobile/README.md#two-phone-test-with-the-web-platform).
+
 ### Operational boundaries
 
 Android 1.3 adds a build-time HTTPS gateway origin. The live Android/PostgreSQL test passed with the test server’s origin embedded in the APK configuration and no address entered on the carrier. Compose tests passed for automatic selection over a previous trial URL, opting out, re-enabling sync, and manual entry on an unconfigured build. The build rejected a plain HTTP origin. The ordinary debug APK was rebuilt without a permanent address. Deployment is pending selection of that address and a build for the matching mesh group.

@@ -19,7 +19,7 @@ Build one APK for the training group. The sender and relay can participate immed
 
 ```mermaid
 flowchart LR
-    S["Android sender"] <-->|"Nearby"| R["Relay phone"]
+    S["Android sender"] <-->|"Wi-Fi Direct"| R["Relay phone"]
     R <-->|"Later encounter"| F["Field responder"]
     R <-->|"Encrypted CBOR over HTTPS"| A["FastAPI coordination API"]
     W["Track A web interface"] <--> A

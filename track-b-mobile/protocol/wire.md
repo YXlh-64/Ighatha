@@ -36,9 +36,9 @@ Action codes 0–5 mean received, accepted, intervention started, outcome record
 
 The separately pinned root signs the `CR-DIRECTORY-v1` prefix and canonical directory bytes. The bundle is a map of bytes (0) and signature (1). Directory keys are version (0), valid-from (1), exclusive valid-until (2), recipient list (3). Each member contains a signing public key (0), encryption public key (1) and role (2, gateway 0 or field responder 1). Membership in the signed roster grants the demo group's incident scope. The matching private keys must be present on a phone to open addressed cases and issue actions. Revocation and roster updates require distributing a new signed build in this demo.
 
-## Nearby frames
+## Wi-Fi Direct frames
 
-The service ID is `dz.connectedrelief.mesh.v1`. A BYTES payload is version byte 1, type byte, unsigned 16-bit big-endian body length, then a canonical CBOR map. Frame limit is 4096 bytes including its header. Event limit is 2048 bytes. No file or stream payloads.
+Phones advertise the DNS-SD service `_connectedrelief._tcp` and form a Wi-Fi Direct group. The group owner listens on its Wi-Fi Direct address (default TCP port 41957). Each TCP message starts with a four-byte, big-endian frame length. The enclosed frame consists of version byte 1, a type byte, a two-byte big-endian body length and a canonical CBOR map. Receivers accept frames of 5–4096 bytes and signed events up to 2048 bytes. Group-owner and client roles both send and receive. Both phones need the Wi-Fi Direct version of the app.
 
 | Code | Body keys |
 | --- | --- |
