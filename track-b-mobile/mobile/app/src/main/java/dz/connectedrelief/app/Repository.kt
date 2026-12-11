@@ -24,6 +24,11 @@ class Repository(
     private val initialDirectory: Directory? = null,
     val vault: Vault = Vault(),
 ) {
+    companion object {
+        /** Predefined emergency lifetime for SOS requests, independent of aid request lifetime. */
+        const val SOS_LIFETIME_HOURS = 3L
+    }
+
     val db = Room.databaseBuilder(app, ReliefDb::class.java, databaseName).build()
     val store = db.store()
     val prefs = app.getSharedPreferences("preferences", 0)
@@ -123,6 +128,9 @@ class Repository(
                 val request = old?.id?.substringAfter('.')?.unhex() ?: newId()
                 val kind =
                     if (cancel) Kind.CANCEL else if (old == null) Kind.CREATE else Kind.UPDATE
+                val ttlSeconds =
+                    if (type == Incident.SOS) SOS_LIFETIME_HOURS * 3600L
+                    else prefs.getInt("hours", 24).toLong() * 3600L
                 val e =
                     Event.source(
                         identity,
@@ -133,7 +141,7 @@ class Repository(
                         type,
                         snapshot,
                         nowSeconds(),
-                        prefs.getInt("hours", 24).toLong() * 3600,
+                        ttlSeconds,
                         linked,
                     )
                 val key = e.incidentKey
