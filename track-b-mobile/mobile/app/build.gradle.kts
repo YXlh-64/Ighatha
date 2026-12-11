@@ -1,9 +1,24 @@
+import java.net.URI
+
 plugins {
     id("com.android.application")
     kotlin("android")
     id("org.jetbrains.kotlin.plugin.compose")
     id("com.google.devtools.ksp")
 }
+
+val gatewayOrigin = providers.gradleProperty("reliefGatewayUrl").orNull.orEmpty().trim().let { value ->
+    if (value.isEmpty()) return@let ""
+    val uri = runCatching { URI(value) }.getOrNull()
+    require(uri != null && uri.scheme == "https" && !uri.host.isNullOrBlank() &&
+        uri.rawUserInfo == null && uri.rawQuery == null && uri.rawFragment == null &&
+        uri.rawPath in listOf("", "/") && (uri.port == -1 || uri.port in 1..65535) &&
+        !uri.rawAuthority.endsWith(':')) {
+        "reliefGatewayUrl must be an HTTPS origin, such as https://gateway.example.org"
+    }
+    value.removeSuffix("/")
+}
+
 android {
     namespace = "dz.connectedrelief.app"
     compileSdk = 36
@@ -11,13 +26,14 @@ android {
         applicationId = "dz.connectedrelief.app"
         minSdk = 26
         targetSdk = 36
-        versionCode = 3
-        versionName = "1.2"
+        versionCode = 4
+        versionName = "1.3"
+        buildConfigField("String", "GATEWAY_ORIGIN", "\"$gatewayOrigin\"")
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
     compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }
     kotlinOptions { jvmTarget = "17" }
-    buildFeatures { compose = true }
+    buildFeatures { compose = true; buildConfig = true }
     sourceSets["main"].assets.srcDir(rootProject.file(".demo/public"))
     sourceSets["test"].java.srcDir("src/testSupport/kotlin")
     sourceSets["androidTest"].java.srcDir("src/testSupport/kotlin")

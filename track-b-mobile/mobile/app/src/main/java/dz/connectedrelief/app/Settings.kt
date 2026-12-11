@@ -148,7 +148,9 @@ fun NetworkScreen(repo: Repository) {
         }
     Panel {
         section(t("Relay activity", "نشاط الترحيل"))
-        if (repo.prefs.getString("gateway", "").isNullOrBlank())
+        if (BuildConfig.GATEWAY_ORIGIN.isNotEmpty() && repo.gatewayUrl.isEmpty())
+            note(t("Online sync is paused in Settings.", "المزامنة عبر الإنترنت متوقفة في الإعدادات."))
+        else if (repo.gatewayUrl.isEmpty())
             note(t(
                 "No coordination gateway is set on this phone. To upload requests when online, save the platform address in Settings.",
                 "لم تُضبط بوابة التنسيق على هذا الهاتف. لرفع الطلبات عند الاتصال بالإنترنت، احفظ عنوان المنصة في الإعدادات.",
@@ -190,8 +192,6 @@ fun SettingsScreen(repo: Repository, openInbox: () -> Unit) {
     var credential by remember { mutableStateOf(false) }
     var imported by remember { mutableIntStateOf(0) }
     var busy by remember { mutableStateOf(false) }
-    var base by remember { mutableStateOf(repo.prefs.getString("gateway", "").orEmpty()) }
-    var addressResult by remember { mutableIntStateOf(0) }
     val ar = LocalArabic.current
     LaunchedEffect(Unit) { credential = withContext(Dispatchers.IO) { repo.responder() != null } }
     val picker =
@@ -264,6 +264,21 @@ fun SettingsScreen(repo: Repository, openInbox: () -> Unit) {
     }
     Panel {
         section(t("Coordination gateway", "بوابة التنسيق"))
+        if (BuildConfig.GATEWAY_ORIGIN.isNotEmpty()) {
+            var enabled by remember { mutableStateOf(repo.gatewayUrl.isNotEmpty()) }
+            note(BuildConfig.GATEWAY_ORIGIN)
+            OutlinedButton({
+                enabled = !enabled
+                repo.prefs.edit().putBoolean("deploymentGatewayEnabled", enabled).apply()
+                repo.gatewayWake.trySend(Unit)
+            }) {
+                Text(if (enabled) t("Pause online sync", "إيقاف المزامنة عبر الإنترنت")
+                    else t("Enable online sync", "تفعيل المزامنة عبر الإنترنت"))
+            }
+            return@Panel
+        }
+        var base by remember { mutableStateOf(repo.gatewayUrl) }
+        var addressResult by remember { mutableIntStateOf(0) }
         note(
             t(
                 "Optional HTTPS address supplied by your team. The relay can upload encrypted packets when internet returns.",

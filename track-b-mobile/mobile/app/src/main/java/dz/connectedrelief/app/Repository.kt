@@ -42,6 +42,14 @@ class Repository(
     val mesh = MutableStateFlow(MeshState())
     val changed = MutableStateFlow(0L)
     internal val gatewayWake = Channel<Unit>(Channel.CONFLATED)
+    val gatewayUrl: String
+        get() {
+            val saved = prefs.getString("gateway", null)
+            if (BuildConfig.GATEWAY_ORIGIN.isEmpty()) return saved.orEmpty()
+            // An explicitly cleared address in an older build opted out of online handoff.
+            val enabled = prefs.getBoolean("deploymentGatewayEnabled", saved != "")
+            return if (enabled) BuildConfig.GATEWAY_ORIGIN else ""
+        }
     private val directory: Directory? by lazy {
         initialDirectory
             ?: runCatching {

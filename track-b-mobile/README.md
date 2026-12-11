@@ -79,6 +79,14 @@ The Kotlin protocol module signs each revision and encrypts its contents for the
 
 ### Optional HTTPS gateway
 
+For a deployed platform, set the Gradle property `reliefGatewayUrl` to its permanent HTTPS origin when building the APK. Run this from `track-b-mobile/` after replacing the example host with the real one. Use the same property when assembling the signed release. A CI build can supply it through `ORG_GRADLE_PROJECT_reliefGatewayUrl`.
+
+```bash
+./mobile/gradlew -p mobile -PreliefGatewayUrl=https://gateway.example.org :app:assembleDebug
+```
+
+With that APK, a relay uses the embedded address on first launch and after upgrades from a trial address. Users still choose whether to enable relay and can pause online sync separately in Settings. An explicitly cleared gateway in an older build stays paused until online sync is enabled. Builds made without the property retain manual address entry for LAN exercises and temporary tunnels. The server needs a TLS certificate trusted by the installed app and the credentials for the APK’s signed training group.
+
 The three-phone drill works entirely offline. To test a phone handing an incident to a server, use the Track B reference receiver. From `track-b-mobile/`, activate the Python environment and run the command below with your LAN interface address and TLS files. The certificate must match the hostname or IP the phone uses and chain to a CA it trusts. The debug build also trusts a training CA installed on the phone.
 
 ```bash

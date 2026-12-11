@@ -8,6 +8,7 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTextReplacement
 import dz.connectedrelief.protocol.*
 import javax.crypto.KeyGenerator
 import kotlinx.coroutines.flow.first
@@ -54,6 +55,33 @@ class RequestScreenTest {
     }
 
     @get:Rule val ui = createAndroidComposeRule<MainActivity>()
+
+    @Test
+    @Config(qualifiers = "en")
+    fun gatewaySettingsFollowTheApkConfiguration() {
+        val repo = (ui.activity.application as ScreenTestApp).repo
+        val origin = BuildConfig.GATEWAY_ORIGIN
+        val previous = "https://previous.example.invalid"
+        assertEquals(origin, repo.gatewayUrl)
+        repo.prefs.edit().putString("gateway", previous).apply()
+        ui.onNodeWithText("Settings").performClick()
+        if (origin.isEmpty()) {
+            assertEquals(previous, repo.gatewayUrl)
+            val address = ui.onNodeWithText("HTTPS address")
+            address.performScrollTo().performTextReplacement("https://manual.example.invalid")
+            ui.onNodeWithText("Save address").performScrollTo().performClick()
+            assertEquals("https://manual.example.invalid", repo.gatewayUrl)
+        } else {
+            assertEquals(origin, repo.gatewayUrl)
+            ui.onNodeWithText(origin).performScrollTo().assertIsDisplayed()
+            ui.onNodeWithText("Pause online sync").performScrollTo().performClick()
+            assertEquals("", repo.gatewayUrl)
+            ui.onNodeWithText("Enable online sync").performScrollTo().performClick()
+            assertEquals(origin, repo.gatewayUrl)
+            repo.prefs.edit().remove("deploymentGatewayEnabled").putString("gateway", "").apply()
+            assertEquals("", repo.gatewayUrl)
+        }
+    }
 
     @Test
     @Config(qualifiers = "en")

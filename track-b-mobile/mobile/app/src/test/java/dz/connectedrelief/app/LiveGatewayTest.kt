@@ -82,8 +82,9 @@ class LiveGatewayTest {
                 encounter(relay, gateway)
                 assertNull(gateway.store.incident(request)!!.snapshot)
                 val sync = Gateway(gateway)
+                assertEquals(url, gateway.gatewayUrl)
                 val authority = dir.members.single { it.role == 0 }.sign.hex()
-                sync.sync(url!!)
+                sync.sync(gateway.gatewayUrl)
                 assertFalse(victim.store.incident(request)!!.confirmed)
                 assertTrue(gateway.store.controls(request, nowSeconds()).any { it.kind == Kind.RECEIPT.ordinal })
                 encounter(gateway, relay)
@@ -93,7 +94,7 @@ class LiveGatewayTest {
                 assertTrue(victim.store.incident(request)!!.confirmed)
                 withTimeout(45000) {
                     do {
-                        sync.sync(url)
+                        sync.sync(gateway.gatewayUrl)
                         encounter(gateway, devices[1])
                         encounter(devices[1], victim)
                         val status = victim.store.latest(source.id, authority)
@@ -109,7 +110,7 @@ class LiveGatewayTest {
                 val second = victim.submit(Incident.SOS, Snapshot(description = "Two-phone return"), null, null)
                 encounter(victim, gateway)
                 assertFalse(victim.store.incident(second)!!.confirmed)
-                sync.sync(url)
+                sync.sync(gateway.gatewayUrl)
                 assertFalse(victim.store.incident(second)!!.confirmed)
                 encounter(victim, gateway)
                 assertTrue(victim.store.incident(second)!!.confirmed)

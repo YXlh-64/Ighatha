@@ -134,7 +134,7 @@ class Gateway(private val repo: Repository) {
         var retry = 5000L
         try {
             while (currentCoroutineContext().isActive) {
-                val base = repo.prefs.getString("gateway", "").orEmpty()
+                val base = repo.gatewayUrl
                 var wait = 5000L
                 if (
                     base.isNotEmpty() &&

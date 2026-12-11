@@ -131,6 +131,8 @@ The encounters were simulated. No physical phones were attached for a radio or l
 
 ### Operational boundaries
 
+Android 1.3 adds a build-time HTTPS gateway origin. The live Android/PostgreSQL test passed with the test server’s origin embedded in the APK configuration and no address entered on the carrier. Compose tests passed for automatic selection over a previous trial URL, opting out, re-enabling sync, and manual entry on an unconfigured build. The build rejected a plain HTTP origin. The ordinary debug APK was rebuilt without a permanent address. Deployment is pending selection of that address and a build for the matching mesh group.
+
 - The integration uses manual triage, assignment, stock and transfer operations. Existing optional planning and language-preview code from Track A remains separate. The native launcher runs with inference off.
 - The local implementation serves one organization group per gateway deployment. Distribute matching public Android assets and protect the gateway credential. Staff access is session-based, revocable and scoped on each request. See [wire and retention details](mesh-wire-contract.md).
 - Each transfer and receipt line uses the catalogue’s integer canonical unit. A multi-item shipment uses one transfer per item. There is no fractional-unit conversion. Stock alerts use recorded expiry and quarantine, without invented minimum-stock thresholds. An opaque QR can be exported or externally scanned and pasted. Association invitations are account-bound, one-use private codes that expire after 24 hours. Built-in camera scanning and multi-item shipment grouping are outstanding.

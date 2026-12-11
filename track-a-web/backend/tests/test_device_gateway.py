@@ -53,6 +53,7 @@ def test_android_room_multihop_with_restart(api, app, tmp_path, monkeypatch):
                         "mobile",
                         "--offline",
                         ":app:testDebugUnitTest",
+                        "-PreliefGatewayUrl=" + env["RELIEF_TEST_ORIGIN"],
                         "-PreliefLiveTest=" + str(sock.getsockname()[1]),
                         "--tests",
                         "*LiveGatewayTest",

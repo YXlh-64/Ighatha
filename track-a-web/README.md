@@ -262,4 +262,8 @@ The launcher applies migrations, reuses the local demo database and prints the H
 
 The [verification report](../docs/implementation-status.md) includes database upgrade coverage, rollback tests and device limitations. A coordinator can verify households, choose a lead responder and record partial aid. The warehouse account can record stock and accept or dispatch transfers without access to victim narratives.
 
+After upload, sign in as `coord` and open **Inbox → SOS · case reference**. The row shows **Phone gateway** in the Source column. Open **Original message** for the text, nearby landmark and reported details. The platform signs a receipt automatically when it commits the request. To send a reviewed status back, use **Review urgency**, enter a reason and press **Confirm review**. A relay can carry this signed update back to an offline sender.
+
+The [Android gateway build instructions](../track-b-mobile/README.md#optional-https-gateway) explain how to include a permanent HTTPS address in the distributed APK.
+
 For a deployed API, terminate HTTPS at a trusted endpoint and supply `RELIEF_MESH_GROUP` pointing to a protected directory containing `public/root.pub`, `public/directory.cbor` and `private/gateway.crkey`. Mount only these files read-only. Use a system-trusted TLS chain with a release APK. Consult the [wire contract](../docs/mesh-wire-contract.md) for retries, validation and scoped polling.
