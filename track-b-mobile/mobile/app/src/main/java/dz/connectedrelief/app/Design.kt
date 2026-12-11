@@ -15,6 +15,11 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.*
 import dz.connectedrelief.protocol.*
 
+val Amber = Color(0xff8a5a00)
+val SoftPine = Color(0xffe6f0ea)
+val SoftBrick = Color(0xfffbeae8)
+val SoftAmber = Color(0xfffdf3df)
+val SoftNeutral = Color(0xffedf1ee)
 val LocalArabic = compositionLocalOf { false }
 
 @Composable fun t(en: String, ar: String) = if (LocalArabic.current) ar else en
@@ -186,4 +191,16 @@ fun WideButton(
     ) {
         Text(title, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center)
     }
+}
+
+@Composable
+fun StatusPill(text: String, fg: Color, bg: Color) {
+    Text(
+        text,
+        Modifier.background(bg, RoundedCornerShape(20.dp))
+            .padding(horizontal = 10.dp, vertical = 4.dp),
+        color = fg,
+        fontSize = 12.sp,
+        fontWeight = FontWeight.SemiBold,
+    )
 }

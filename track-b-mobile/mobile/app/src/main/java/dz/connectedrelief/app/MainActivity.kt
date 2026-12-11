@@ -19,7 +19,6 @@ import androidx.compose.ui.*
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalLayoutDirection
-import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.*
 import dz.connectedrelief.protocol.*
@@ -89,9 +88,9 @@ private fun App(repo: Repository, receiptKey: String?) {
     var linked by rememberSaveable { mutableStateOf("") }
     var activePrompt by rememberSaveable { mutableStateOf(false) }
     var formType by rememberSaveable { mutableStateOf(0) }
+    var justSaved by rememberSaveable { mutableStateOf(false) }
     val own by remember { repo.store.own() }.collectAsState(emptyList())
     val inbox by remember { repo.store.inbox() }.collectAsState(emptyList())
-    val mesh by repo.mesh.collectAsState()
     var now by remember { mutableLongStateOf(nowSeconds()) }
     LaunchedEffect(Unit) {
         while (isActive) {
@@ -111,205 +110,226 @@ private fun App(repo: Repository, receiptKey: String?) {
         }
     val current = selectedRow?.takeIf { it.own || credential && it.readable }
     val back = {
+        justSaved = false
         if (page == "form" && (edit || linked.isNotEmpty())) page = "detail"
         else if (page == "detail" && tab == "inbox") page = ""
-        else if (page.isNotEmpty()) page = "" else tab = "home"
+        else if (tab == "inbox") {
+            tab = "home"
+            page = "demo"
+        } else if (page.isNotEmpty()) page = ""
+        else tab = "home"
     }
     BackHandler(page.isNotEmpty() || tab != "home") { back() }
+
+    fun openRequestFlow(type: Int) {
+        justSaved = false
+        formType = type
+        edit = false
+        linked = ""
+        page = if (type == Incident.SOS.ordinal) "sos" else "form"
+    }
+
     fun startForm(type: Int) {
         formType = type
         edit = false
         linked = ""
-        if (own.any { it.kind != Kind.CANCEL.ordinal && it.expires > now }) activePrompt = true
-        else page = "form"
+        if (
+            type == Incident.AID.ordinal &&
+                own.any { it.kind != Kind.CANCEL.ordinal && it.expires > now }
+        ) {
+            activePrompt = true
+        } else {
+            openRequestFlow(type)
+        }
     }
+
     fun detail(row: IncidentRow) {
+        justSaved = false
         selected = row.id
         page = "detail"
     }
+
     Column(Modifier.fillMaxSize().background(Paper).safeDrawingPadding()) {
         Row(
             Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween,
         ) {
-            if (page.isEmpty()) Brand()
+            if (page.isEmpty() && tab != "inbox") Brand()
             else
                 TextButton(onClick = back) {
                     Glyph("back", Pine, 18)
                     Spacer(Modifier.width(6.dp))
                     Text(t("Back", "رجوع"))
                 }
+            // Demo-only entry point for technical mesh demonstrations & presentations
             Text(
                 t("Training demo", "نسخة تدريبية"),
-                Modifier.background(Color(0xffe6ecd9), RoundedCornerShape(20.dp))
+                Modifier.clip(RoundedCornerShape(20.dp))
+                    .background(if (page == "demo") Pine else Color(0xffe6ecd9))
+                    .clickable {
+                        justSaved = false
+                        page = if (page == "demo") "" else "demo"
+                    }
                     .padding(horizontal = 11.dp, vertical = 6.dp),
-                color = Pine,
+                color = if (page == "demo") Color.White else Pine,
                 fontSize = 12.sp,
                 fontWeight = FontWeight.Medium,
             )
         }
         HorizontalDivider(color = Line)
         key(tab, page, selected, formType) {
-            if (page.isEmpty() && (tab == "list" || tab == "inbox")) {
-                val isInbox = tab == "inbox"
-                val rows = if (isInbox && credential) inbox else if (isInbox) emptyList() else own
-                LazyColumn(
-                    Modifier.weight(1f).fillMaxWidth(),
-                    contentPadding = PaddingValues(20.dp),
-                    verticalArrangement = Arrangement.spacedBy(15.dp),
-                ) {
-                    item {
-                        heading(
-                            if (isInbox) t("Responder inbox", "وارد المستجيب")
-                            else t("My requests", "طلباتي")
-                        )
+            when {
+                page == "sos" ->
+                    Box(Modifier.weight(1f).fillMaxWidth()) {
+                        SosQuickScreen(repo) { key ->
+                            selected = key
+                            justSaved = true
+                            tab = "list"
+                            page = "detail"
+                        }
                     }
-                    if (isInbox)
+                page == "form" && edit && current == null ->
+                    Column(
+                        Modifier.weight(1f).fillMaxWidth().padding(20.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        note(t("Loading request…", "جارٍ تحميل الطلب…"))
+                    }
+                page == "form" ->
+                    Box(Modifier.weight(1f).fillMaxWidth()) {
+                        RequestForm(
+                            repo,
+                            Incident.entries[formType],
+                            if (edit) current else null,
+                            linked.ifEmpty { null },
+                        ) { key ->
+                            selected = key
+                            justSaved = true
+                            tab = "list"
+                            page = "detail"
+                        }
+                    }
+                page.isEmpty() && (tab == "list" || tab == "inbox") -> {
+                    val isInbox = tab == "inbox"
+                    val rows =
+                        if (isInbox && credential) inbox else if (isInbox) emptyList() else own
+                    LazyColumn(
+                        Modifier.weight(1f).fillMaxWidth(),
+                        contentPadding = PaddingValues(20.dp),
+                        verticalArrangement = Arrangement.spacedBy(15.dp),
+                    ) {
                         item {
-                            note(
-                                t(
-                                    "Addressed requests only. Offline actions await coordination review.",
-                                    "طلبات موجّهة إليك. تخضع إجراءات الميدان لمراجعة التنسيق.",
-                                )
+                            heading(
+                                if (isInbox) t("Responder inbox", "وارد المستجيب")
+                                else t("My requests", "طلباتي")
                             )
                         }
-                    if (rows.isEmpty())
-                        item {
-                            Panel {
+                        if (isInbox)
+                            item {
                                 note(
-                                    if (isInbox)
-                                        t(
-                                            "Waiting for an addressed request.",
-                                            "بانتظار طلب موجّه إليك.",
-                                        )
-                                    else t("No requests saved yet.", "لا توجد طلبات محفوظة بعد.")
+                                    t(
+                                        "Addressed requests only. Offline actions await coordination review.",
+                                        "طلبات موجّهة إليك. تخضع إجراءات الميدان لمراجعة التنسيق.",
+                                    )
                                 )
                             }
-                        }
-                    items(rows, key = { it.id }) { RequestItem(it, ::detail) }
-                    if (!isInbox)
-                        item { WideButton(t("New request", "طلب جديد"), { tab = "home" }) }
-                }
-            } else
-                Column(
-                    Modifier.weight(1f)
-                        .verticalScroll(rememberScrollState())
-                        .padding(horizontal = 20.dp, vertical = 20.dp),
-                    verticalArrangement = Arrangement.spacedBy(15.dp),
-                ) {
-                    when {
-                        page == "form" && edit && current == null ->
-                            note(t("Loading request…", "جارٍ تحميل الطلب…"))
-                        page == "form" ->
-                            RequestForm(
-                                repo,
-                                Incident.entries[formType],
-                                if (edit) current else null,
-                                linked.ifEmpty { null },
-                            ) { key ->
-                                selected = key
-                                tab = "list"
-                                page = "detail"
-                            }
-                        page == "detail" && current != null ->
-                            RequestDetail(
-                                repo,
-                                current,
-                                now,
-                                onEdit = {
-                                    edit = true
-                                    linked = ""
-                                    formType = current.type
-                                    page = "form"
-                                },
-                                onRenew = {
-                                    edit = false
-                                    linked = current.id.substringAfter('.')
-                                    formType = current.type
-                                    page = "form"
-                                },
-                                onDeleted = {
-                                    page = ""
-                                    tab = "list"
-                                },
-                            )
-                        page == "detail" -> note(t("Loading request…", "جارٍ تحميل الطلب…"))
-                        tab == "home" -> {
-                            heading(t("Request assistance", "طلب المساعدة"))
-                            note(
-                                t(
-                                    "Create a request even without internet or mobile service.",
-                                    "أنشئ طلباً حتى دون إنترنت أو شبكة هاتف.",
-                                )
-                            )
-                            ActionCard(true) { startForm(0) }
-                            ActionCard(false) { startForm(1) }
-                            Box(
-                                Modifier.fillMaxWidth().clip(shape).background(Pine).clickable {
-                                    tab = "mesh"
-                                }
-                            ) {
-                                SignalArt(
-                                    Modifier.align(Alignment.CenterEnd).width(108.dp).height(105.dp)
-                                )
-                                Column(
-                                    Modifier.fillMaxWidth(.73f).padding(16.dp),
-                                    verticalArrangement = Arrangement.spacedBy(7.dp),
-                                ) {
-                                    Text(
-                                        t("Offline network", "الشبكة المحلية"),
-                                        color = Lime,
-                                        fontSize = 13.sp,
-                                        fontWeight = FontWeight.Bold,
-                                    )
-                                    Text(
-                                        if (mesh.active) t("Relay enabled", "الترحيل مفعّل")
-                                        else t("Relay paused", "الترحيل متوقف"),
-                                        color = Color.White,
-                                        fontSize = 20.sp,
-                                        fontWeight = FontWeight.Bold,
-                                    )
-                                    Text(
-                                        if (mesh.active)
+                        if (rows.isEmpty())
+                            item {
+                                Panel {
+                                    note(
+                                        if (isInbox)
                                             t(
-                                                "${mesh.peers} connected peers",
-                                                "${mesh.peers} أجهزة متصلة",
+                                                "Waiting for an addressed request.",
+                                                "بانتظار طلب موجّه إليك.",
                                             )
                                         else
                                             t(
-                                                "Manage nearby connections",
-                                                "إدارة الاتصالات القريبة",
-                                            ),
-                                        color = Color.White,
-                                        fontSize = 13.sp,
+                                                "No requests saved yet. Create an SOS or aid request from Home.",
+                                                "لا توجد طلبات محفوظة بعد. أنشئ استغاثة أو طلب إغاثة من الرئيسية.",
+                                            )
                                     )
                                 }
                             }
-                            section(t("Latest request", "أحدث طلب"))
-                            if (own.isEmpty())
-                                Panel {
-                                    note(
-                                        t(
-                                            "Your first saved request will appear here.",
-                                            "سيظهر أول طلب محفوظ هنا.",
-                                        )
-                                    )
-                                }
-                            else RequestItem(own.first(), ::detail)
-                            note(
-                                t(
-                                    "For practice with synthetic details. This demo does not contact emergency services.",
-                                    "للتدريب ببيانات تجريبية. لا يتصل هذا التطبيق بمصالح الطوارئ.",
-                                )
-                            )
-                        }
-                        tab == "mesh" -> NetworkScreen(repo)
-                        tab == "settings" -> SettingsScreen(repo) { tab = "inbox" }
+                        items(rows, key = { it.id }) { RequestItem(it, ::detail) }
+                        if (!isInbox)
+                            item { WideButton(t("New request", "طلب جديد"), { tab = "home" }) }
                     }
                 }
+                else ->
+                    Column(
+                        Modifier.weight(1f)
+                            .verticalScroll(rememberScrollState())
+                            .padding(horizontal = 20.dp, vertical = 20.dp),
+                        verticalArrangement = Arrangement.spacedBy(15.dp),
+                    ) {
+                        when {
+                            page == "detail" && current != null ->
+                                RequestDetail(
+                                    repo,
+                                    current,
+                                    now,
+                                    justSaved = justSaved,
+                                    onEdit = {
+                                        justSaved = false
+                                        edit = true
+                                        linked = ""
+                                        formType = current.type
+                                        page = "form"
+                                    },
+                                    onRenew = {
+                                        justSaved = false
+                                        edit = false
+                                        linked = current.id.substringAfter('.')
+                                        formType = current.type
+                                        page = "form"
+                                    },
+                                    onDeleted = {
+                                        justSaved = false
+                                        page = ""
+                                        tab = "list"
+                                    },
+                                )
+                            page == "detail" -> note(t("Loading request…", "جارٍ تحميل الطلب…"))
+                            page == "demo" ->
+                                NetworkDemoScreen(repo) {
+                                    page = ""
+                                    tab = "inbox"
+                                }
+                            tab == "home" -> {
+                                heading(t("Request assistance", "طلب المساعدة"))
+                                note(
+                                    t(
+                                        "Create an emergency SOS or humanitarian aid request—even without internet or mobile service.",
+                                        "أرسل استغاثة طارئة أو طلب إغاثة إنسانية حتى دون إنترنت أو شبكة هاتف.",
+                                    )
+                                )
+                                ActionCard(urgent = true) { startForm(Incident.SOS.ordinal) }
+                                ActionCard(urgent = false) { startForm(Incident.AID.ordinal) }
+                                section(t("Latest request", "أحدث طلب"))
+                                if (own.isEmpty())
+                                    Panel {
+                                        note(
+                                            t(
+                                                "Your saved requests and their progress will appear here.",
+                                                "ستظهر طلباتك المحفوظة ومسارها هنا.",
+                                            )
+                                        )
+                                    }
+                                else RequestItem(own.first(), ::detail)
+                                note(
+                                    t(
+                                        "For practice with synthetic details. This demo does not contact emergency services.",
+                                        "للتدريب ببيانات تجريبية. لا يتصل هذا التطبيق بمصالح الطوارئ.",
+                                    )
+                                )
+                            }
+                            tab == "settings" -> SettingsScreen(repo)
+                        }
+                    }
+            }
         }
-        if (page.isEmpty()) {
+        if (page.isEmpty() && tab != "inbox") {
             HorizontalDivider(color = Line)
             NavigationBar(
                 containerColor = Color.White,
@@ -319,14 +339,16 @@ private fun App(repo: Repository, receiptKey: String?) {
                 listOf(
                         "home" to t("Home", "الرئيسية"),
                         "list" to t("Requests", "الطلبات"),
-                        "mesh" to t("Network", "الشبكة"),
                         "settings" to t("Settings", "الإعدادات"),
                     )
                     .forEach { (id, title) ->
-                        val picked = tab == id || (tab == "inbox" && id == "settings")
+                        val picked = tab == id
                         NavigationBarItem(
                             picked,
-                            { tab = id },
+                            {
+                                justSaved = false
+                                tab = id
+                            },
                             icon = { Glyph(id, if (picked) Pine else Muted, 21) },
                             label = { Text(title, fontSize = 12.sp) },
                             colors =
@@ -351,7 +373,7 @@ private fun App(repo: Repository, receiptKey: String?) {
             confirmButton = {
                 TextButton({
                     activePrompt = false
-                    page = "form"
+                    openRequestFlow(formType)
                 }) {
                     Text(t("New incident", "حادث جديد"))
                 }
@@ -373,35 +395,36 @@ private fun ActionCard(urgent: Boolean, click: () -> Unit) {
     val fg = if (urgent) Color.White else Pine
     Row(
         Modifier.fillMaxWidth()
+            .heightIn(min = if (urgent) 92.dp else 82.dp)
             .clip(shape)
             .background(bg)
             .border(1.dp, if (urgent) Brick else Line, shape)
             .clickable(onClick = click)
-            .padding(17.dp),
+            .padding(18.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(14.dp),
     ) {
         Box(
-            Modifier.size(45.dp)
+            Modifier.size(50.dp)
                 .background(
-                    if (urgent) Color.White.copy(alpha = .15f) else Color(0xffeaf0df),
-                    RoundedCornerShape(13.dp),
+                    if (urgent) Color.White.copy(alpha = .16f) else Color(0xffeaf0df),
+                    RoundedCornerShape(14.dp),
                 ),
             contentAlignment = Alignment.Center,
         ) {
-            Glyph(if (urgent) "sos" else "aid", fg, 27)
+            Glyph(if (urgent) "sos" else "aid", fg, 28)
         }
-        Column(Modifier.weight(1f)) {
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
             Text(
                 if (urgent) t("Send an SOS", "إرسال استغاثة") else t("Request aid", "طلب إغاثة"),
                 color = fg,
                 fontWeight = FontWeight.Bold,
-                fontSize = 21.sp,
+                fontSize = 22.sp,
             )
             Text(
-                if (urgent) t("Injury, danger or entrapment", "إصابة أو خطر أو احتجاز")
-                else t("Water, food, shelter and supplies", "ماء وغذاء ومأوى ولوازم"),
-                color = fg,
+                if (urgent) t("Immediate emergency · location & priority", "طوارئ فورية · الموقع والأولوية فقط")
+                else t("Water, food, shelter, medical & supplies", "ماء وغذاء ومأوى وطبابة ولوازم"),
+                color = fg.copy(alpha = if (urgent) 0.92f else 0.85f),
                 fontSize = 13.sp,
             )
         }
@@ -411,26 +434,61 @@ private fun ActionCard(urgent: Boolean, click: () -> Unit) {
 
 @Composable
 fun RequestItem(row: IncidentRow, open: (IncidentRow) -> Unit) {
+    val canceled = row.kind == Kind.CANCEL.ordinal
+    val (label, fg, bg) =
+        when {
+            canceled -> Triple(t("Cancellation requested", "طُلب الإلغاء"), Brick, SoftBrick)
+            row.confirmed -> Triple(t("Destination confirmed", "تأكد الاستلام لدى الوجهة"), Pine, SoftPine)
+            row.reported -> Triple(t("Stored by a relay", "أبلغ جهاز وسيط عن الحفظ"), Amber, SoftAmber)
+            else -> Triple(t("Saved on this phone", "محفوظ على هذا الهاتف"), Muted, SoftNeutral)
+        }
+    val completedSteps =
+        when {
+            row.confirmed -> 3
+            row.reported -> 2
+            else -> 1
+        }
     Column(
         Modifier.fillMaxWidth()
             .clip(shape)
             .background(Color.White)
-            .border(1.dp, Line, shape)
+            .border(1.dp, if (canceled) Brick.copy(alpha = 0.4f) else Line, shape)
             .clickable { open(row) }
             .padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(5.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        Text(
-            typeName(row.type) + " · " + row.id.takeLast(6).uppercase(),
-            color = Ink,
-            fontWeight = FontWeight.Bold,
-            fontSize = 17.sp,
-        )
-        Text(
-            if (row.kind == Kind.CANCEL.ordinal) t("Cancellation requested", "طُلب الإلغاء")
-            else status(row),
-            color = Pine,
-        )
+        Row(
+            Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                typeName(row.type) + " · #" + row.id.takeLast(6).uppercase(),
+                color = Ink,
+                fontWeight = FontWeight.Bold,
+                fontSize = 16.sp,
+            )
+            StatusPill(label, fg, bg)
+        }
+        Row(
+            Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            repeat(3) { idx ->
+                val fill =
+                    when {
+                        canceled -> Brick
+                        idx < completedSteps -> if (completedSteps == 2 && idx == 1) Amber else Pine
+                        else -> Line
+                    }
+                Box(
+                    Modifier.weight(1f)
+                        .height(5.dp)
+                        .clip(RoundedCornerShape(3.dp))
+                        .background(fill)
+                )
+            }
+        }
         note(stamp(row.updated))
     }
 }
