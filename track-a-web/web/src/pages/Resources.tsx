@@ -91,6 +91,7 @@ export default function Resources() {
                 <th>{t('res.volunteers')}</th>
                 <th>{t('inbox.filter.area')}</th>
                 <th>{t('res.capacity')}</th>
+                <th>{t('vol.position')}</th>
                 <th>{t('res.skills')}</th>
               </tr>
             </thead>
@@ -107,9 +108,10 @@ export default function Resources() {
                       {v.active_tasks}/{v.capacity}
                     </Id>
                   </td>
+                  <td>{v.position.status==='shared' ? <Id>{v.position.lat}, {v.position.lon} · {new Date(v.position.at!).toLocaleTimeString()}</Id> : t('vol.'+v.position.status)}</td>
                   <td>
                     {v.skills.map((s) => (
-                      <span key={s.skill} className={`chip ${s.verified ? 'ok' : ''}`}>
+                      <span key={t('skill.'+s.skill,s.skill)} className={`chip ${s.verified ? 'ok' : ''}`}>
                         {s.verified ? '✓ ' : ''}
                         {s.skill}
                         {!s.verified && (

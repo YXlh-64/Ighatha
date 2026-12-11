@@ -57,6 +57,7 @@ export default function Inbox({ params }: { params: URLSearchParams }) {
         <Field label={t('inbox.filter.type')}>
           <select value={filters.type} onChange={(e) => set({ type: e.target.value })}>
             <option value="">{t('inbox.filter.all')}</option>
+            <option value="SOS">SOS</option>
             <option value="AID">AID</option>
             <option value="ASSESSMENT">ASSESSMENT</option>
           </select>
@@ -116,7 +117,7 @@ export default function Inbox({ params }: { params: URLSearchParams }) {
                   </td>
                   <td data-label={t('inbox.col.request')}>
                     <a href={`#/incidents/${r.id}`} className="ref">
-                      <Id>{r.public_ref}</Id>
+                      <Id>{r.type} · {r.public_ref}</Id>
                     </a>
                     <UserText as="span" text={r.summary} />
                     <div className="flags">

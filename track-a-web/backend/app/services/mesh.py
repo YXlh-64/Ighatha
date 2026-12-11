@@ -94,11 +94,13 @@ def _apply_snapshot(db: Session, inc: Incident, ev: VerifiedMeshEvent, creating:
         inc.area_id = area.id
     inc.lat, inc.lon, inc.accuracy_m = snap.lat, snap.lon, snap.accuracy_m
     inc.location_quality = location_quality(snap.lat, snap.accuracy_m, inc.area_id, inc.landmark)
+    inc.fix_at = ev.fix_at
     inc.reported_severity = snap.severity if snap.severity in SEVERITIES else None
     inc.households = snap.households
     inc.people = snap.people
     inc.source_revision = ev.source_revision
-    inc.source_created_at = ev.created_at
+    if creating:
+        inc.source_created_at = ev.created_at
 
     existing = {
         n.source_line_ref: n
@@ -120,7 +122,7 @@ def _apply_snapshot(db: Session, inc: Incident, ev: VerifiedMeshEvent, creating:
             if not creating:
                 notes.append(f"new line {line.line_ref}")
             continue
-        if need.quantity != qty:
+        if need.quantity != qty and not (ev.raw and qty is None):
             stock_touched = db.execute(
                 select(Reservation.id).where(Reservation.need_id == need.id)
             ).first() or db.execute(select(Delivery.id).where(Delivery.need_id == need.id)).first()
@@ -142,7 +144,8 @@ def _need_has_stock(db: Session, need: Need) -> bool:
     return bool(db.execute(select(Reservation.id).where(Reservation.need_id == need.id)).first())
 
 
-def ingest_verified_event(db: Session, ev: VerifiedMeshEvent, codec: MeshCodec | None = None) -> dict[str, Any]:
+def ingest_verified_event(db: Session, ev: VerifiedMeshEvent, codec: MeshCodec | None = None, *,
+                          staged: MeshEvent | None = None) -> dict[str, Any]:
     """Commit event, incident, audit and durable receipt work together (caller's transaction)."""
     if ev.kind not in ("snapshot", "cancel"):
         raise AppError(422, "invalid_event", "unknown event kind")
@@ -151,7 +154,7 @@ def ingest_verified_event(db: Session, ev: VerifiedMeshEvent, codec: MeshCodec |
     _lock_key(db, ev.owner_fingerprint, ev.request_id)
 
     prior = db.execute(select(MeshEvent).where(MeshEvent.event_id == ev.event_id)).scalar_one_or_none()
-    if prior is not None:
+    if prior is not None and staged is None:
         if prior.event_digest != ev.event_digest:
             raise conflict("event_digest_conflict", "A different event was already received under this ID.")
         out = _response(prior, _receipt_row(db, prior))
@@ -161,6 +164,7 @@ def ingest_verified_event(db: Session, ev: VerifiedMeshEvent, codec: MeshCodec |
 
     now = utcnow()
     stale = ev.created_at < now - timedelta(hours=get_settings().stale_event_hours)
+    stale = stale or (ev.expires_at is not None and ev.expires_at <= now)
     inc = db.execute(
         select(Incident)
         .where(Incident.mesh_owner_fp == ev.owner_fingerprint, Incident.mesh_request_id == ev.request_id)
@@ -172,7 +176,7 @@ def ingest_verified_event(db: Session, ev: VerifiedMeshEvent, codec: MeshCodec |
         inc = Incident(
             public_ref=public_ref(),
             source="MESH",
-            type="AID",
+            type=ev.incident_type,
             intake_org_id=default_intake_org(db).id,
             mesh_owner_fp=ev.owner_fingerprint,
             mesh_request_id=ev.request_id,
@@ -186,7 +190,10 @@ def ingest_verified_event(db: Session, ev: VerifiedMeshEvent, codec: MeshCodec |
         )
         db.add(inc)
         db.flush()
-        if ev.kind == "cancel":
+        if ev.kind == "cancel" and ev.raw is not None:
+            inc.cancellation_status = "requested"
+            result = "cancel_review"
+        elif ev.kind == "cancel":
             # Cancellation arrived first: keep a terminal marker so later packets cannot revive it.
             inc.state = "CANCELLED"
             inc.cancellation_status = "confirmed"
@@ -198,10 +205,10 @@ def ingest_verified_event(db: Session, ev: VerifiedMeshEvent, codec: MeshCodec |
             result = "created"
         audit(db, None, f"mesh.{result}", "incident", inc.id, version=inc.version, incident_id=inc.id,
               event_id=ev.event_id, revision=ev.source_revision, gateway=ev.gateway_id)
-    elif inc.cancellation_status == "confirmed":
+    elif inc.cancellation_status == "confirmed" or (inc.cancellation_status == "requested" and ev.kind != "cancel"):
         result = "ignored_cancelled"
     elif ev.kind == "cancel":
-        if _has_active_work(db, inc.id):
+        if ev.raw is not None or _has_active_work(db, inc.id):
             inc.cancellation_status = "requested"
             inc.needs_review = True
             inc.review_note = "Requester cancelled while work is active: field review required."
@@ -235,7 +242,14 @@ def ingest_verified_event(db: Session, ev: VerifiedMeshEvent, codec: MeshCodec |
         audit(db, None, "mesh.updated", "incident", inc.id, version=inc.version, incident_id=inc.id,
               event_id=ev.event_id, revision=ev.source_revision, flagged=inc.needs_review)
 
-    row = MeshEvent(
+    if ev.raw is not None:
+        if inc.type != ev.incident_type or (inc.mesh_reply_key and ev.reply_key and inc.mesh_reply_key != ev.reply_key):
+            raise conflict("mesh_identity_conflict", "Request identity changed.")
+        if ev.reply_key:
+            inc.mesh_reply_key = ev.reply_key
+        if ev.condition and result in ("created", "updated"):
+            inc.reported_condition = ev.condition
+    row = staged or MeshEvent(
         event_id=ev.event_id,
         event_digest=ev.event_digest,
         owner_fp=ev.owner_fingerprint,
@@ -246,7 +260,10 @@ def ingest_verified_event(db: Session, ev: VerifiedMeshEvent, codec: MeshCodec |
         result=result,
         incident_id=inc.id,
         received_at=now,
+        wire_bytes=ev.raw, expires_at=ev.expires_at,
     )
+    row.incident_id = inc.id
+    row.result = result
     db.add(row)
     receipt = Outbox(
         incident_id=inc.id,

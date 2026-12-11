@@ -1,0 +1,22 @@
+:root {
+  --brand: #164c40;
+  --ink: #173a32;
+  --bg: #f6f7f1;
+  --muted: #48655b;
+  --line: #cdd8cf;
+  --accent: #d5f5a6;
+  --crit: #a6382d;
+  --high: #854707;
+  --normal: #236343;
+  --info: #245477;
+  --radius: 18px;
+  --touch: 44px;
+  --spacing-small: 8px;
+  --spacing-medium: 16px;
+  --spacing-large: 24px;
+  --type-title: 1.8125rem;
+  --type-section: 1.1875rem;
+  --type-body: 1.0rem;
+  --type-caption: 0.875rem;
+  --elevation: 0px;
+}

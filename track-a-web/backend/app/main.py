@@ -12,7 +12,7 @@ from fastapi.staticfiles import StaticFiles
 from sqlalchemy.exc import IntegrityError, OperationalError
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
-from .api import public
+from .api import public, teams, households, logistics, review
 from .api import admin
 from .api import coordination
 from .config import get_settings
@@ -62,7 +62,10 @@ def create_app() -> FastAPI:
 
     @app.exception_handler(AppError)
     async def app_error(request: Request, exc: AppError):
-        return _error(exc.status, exc.code, exc.message, cid(request), exc.field_errors, exc.extra)
+        response = _error(exc.status, exc.code, exc.message, cid(request), exc.field_errors, exc.extra)
+        if exc.status == 429:
+            response.headers["Retry-After"] = "60"
+        return response
 
     @app.exception_handler(RequestValidationError)
     async def validation_error(request: Request, exc: RequestValidationError):
@@ -90,10 +93,14 @@ def create_app() -> FastAPI:
 
     @app.exception_handler(Exception)
     async def unexpected(request: Request, exc: Exception):
-        log.exception("unhandled error cid=%s", cid(request))
+        log.error("unhandled %s cid=%s", type(exc).__name__, cid(request))
         return _error(500, "internal_error", "Something went wrong. Your input was not lost; retry.",
                       cid(request))
 
+    app.include_router(review.router, prefix="/api/v1")
+    app.include_router(households.router, prefix="/api/v1")
+    app.include_router(logistics.router, prefix="/api/v1")
+    app.include_router(teams.router, prefix="/api/v1")
     app.include_router(public.router, prefix="/api/v1")
     app.include_router(coordination.router, prefix="/api/v1")
     app.include_router(admin.router, prefix="/api/v1")

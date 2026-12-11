@@ -139,7 +139,7 @@ flowchart TD
     Public["Public request form (React, same origin)"] --> API
     Staff["Coordinator / responder / admin UI"] --> API
     Phones["Phone gateway"] -->|"signed CBOR (team codec)"| MeshRoute["/api/v1/mesh/events"]
-    MeshRoute -->|"verify + decode (pending: team codec)"| MeshSvc
+    MeshRoute -->|"verify + decrypt Android v1"| MeshSvc
     Fixture["Verified fixture (tests, demo CLI)"] --> MeshSvc
     subgraph App["FastAPI modular monolith (backend/app)"]
       API["Thin routes /api/v1"] --> Services
@@ -165,11 +165,11 @@ flowchart TD
 - **Constraints in the database**: `0 ≤ reserved ≤ on_hand`, `consumed + released ≤ allocated`, positive quantities, one active primary task per incident (partial unique index), unique mesh key `(owner_fingerprint, request_id)`, unique web `submission_id`, unique idempotency key per actor and operation.
 - **Idempotency**: retryable writes take `Idempotency-Key`; same key and payload return the original result, a changed payload is `409`. Web intake retries reuse the `submission_id`.
 - **Quantities** are computed at their own grain (no multiplying joins):
-  `still needed = max(requested − delivered, 0)`, `open to allocation = max(still needed − active reservations, 0)`. Example: 10 requested, 6 reserved → 10 still needed, 4 open. After delivering 6 → 4 and 4.
+  `still needed = max(requested − delivered, 0)`, `open to allocation = max(still needed − active reservations − undelivered field custody, 0)`. Example: 10 requested, 6 reserved → 10 still needed, 4 open. After delivering 6 → 4 and 4.
 
 ### Offline gateway (server side)
 
-`services.mesh.ingest_verified_event` deduplicates by event ID and signed digest (a changed digest is a conflict), applies full snapshots by source revision, accepts updates before creation, keeps a terminal cancellation marker (an old or newer packet never revives it), flags stale events and changes to dispatched work, and blocks allocation until a coordinator reconciles changed quantities. The event, incident, audit entry and durable receipt work commit together. Every operational change on a mesh incident queues a status event in the outbox. `/mesh/updates` pages signed items for up to 32 incident keys with a cursor.
+`services.mesh.ingest_verified_event` deduplicates by event ID and signed digest (a changed digest is a conflict), applies full snapshots by source revision, stages an early wire UPDATE until CREATE arrives, keeps a terminal cancellation marker (an old or newer packet never revives it), flags stale events and changes to dispatched work, and blocks allocation until a coordinator reconciles changed quantities. The event, incident, audit entry and durable receipt work commit together. Every operational change on a mesh incident queues a status event in the outbox. `/mesh/updates` pages signed items for up to 32 incident keys with a cursor.
 
 ### Permissions (enforced on the server)
 
@@ -178,6 +178,7 @@ flowchart TD
 | Public | Submit a request, request a preview. Receives an opaque receipt; there is no public lookup by reference. |
 | Coordinator | Incidents of the organizations they coordinate, plus incidents explicitly granted to those organizations. Inventory of those organizations only. Triage, needs, reservations, plans, assignment, reconcile, cancel, resolve. |
 | Volunteer | Only incidents with a task assigned to them, with minimum details (no original narrative, no household link). Accept, decline (reason), start, record outcome or deliveries, request reassignment. |
+| Warehouse manager (store.atlas) | Receive, adjust and quarantine stock at assigned warehouses, view the ledger and act on the appropriate side of a transfer. |
 | Admin | Approve organizations and memberships, view the sanitized audit (no messages or reasons). No narrative access by role alone. |
 
 Self-service signup creates a *pending volunteer* membership only. Passwords use Argon2id. Sessions are server-side and expiring, in HttpOnly SameSite=Lax cookies (`SECURE_COOKIES=true` behind HTTPS), with a CSRF token header on every authenticated change. Login, intake and preview are rate-limited. API responses are `no-store`.
@@ -222,11 +223,11 @@ Frontend (from `web/`): `npm ci`, `npm run lint`, `npm run typecheck`, `npm run 
 | Solver regression set + 40 random instances vs exhaustive enumeration | `tests/test_solver.py` |
 | Full demo flow with model off, persistence across restart | `tests/test_workflow.py`, `web/e2e/flow.spec.ts` |
 
-**Fixtures vs live integrations.** Mesh tests use the synthetic *already verified* fixture and a fake codec; they do **not** prove the real wire format or radio delivery. Language tests use a deterministic fake transport. **No live AI Grid or local-model run has been performed**; record its results with the opt-in command above.
+**Interoperability tests.** The Kotlin tests create genuine source envelopes and decrypt returned receipts and staff updates. The Android Room test exercises two local encounters, a relay restart and the real HTTPS client. Verified JSON fixtures remain available for isolated business-rule regressions. See the [milestone report](../docs/implementation-status.md).
 
 ## 6. Limitations and pending integrations
 
-- **Live phone round trip: pending.** The Android codec and signed test vectors live in the [offline track](../track-b-mobile/protocol/wire.md). The dashboard adapter still needs to invoke a compatible implementation. `/api/v1/mesh/events`, `/mesh/updates` and `/mesh/trust-directory` return `503 mesh_codec_unavailable` until the team installs an implementation of `adapters.mesh_codec.MeshCodec` (`decode_and_verify`, `sign_receipt`, `sign_status`, `trust_directory`) via `set_codec`. Inputs needed for a live test: the shared CBOR codec, signed test vectors, the server's signing key and recipient key, the versioned trust directory, and the exact response encoding the phones expect (currently JSON with `result`, `event_id`, `event_digest`, `receipt_event_bytes` in base64).
+- **Physical demonstration pending.** The production CBOR routes use the signed directory and protected gateway credential specified by `RELIEF_MESH_GROUP`. Missing keys result in a 503. The debug Android client can trust the training CA. Run the three-phone encounter sequence before accepting physical radio delivery.
 - Live model quality is unmeasured (see above). The local GGUF model is not bundled.
 - Rate limiting and the planner pool are in-process (single app container).
 - Out of scope, as briefed: prediction, GPS tracking, warehouse transfers, QR scanning, recovery portal. Delivery corrections exist in the schema (`correction_of`) but have no UI.
@@ -247,3 +248,18 @@ docs/dashboard/     implementation brief
 Backend: FastAPI, Starlette, Uvicorn, Pydantic v2, SQLAlchemy 2, Alembic, psycopg 3, argon2-cffi, httpx, NumPy, SciPy (HiGHS), pytest. Frontend: React 18, Vite, TypeScript, ESLint, Playwright. Database: PostgreSQL 16. Optional: llama.cpp server. Exact versions are pinned in `backend/requirements.lock` and `web/package-lock.json`.
 
 This codebase was written with AI assistance (Claude Code, Anthropic) from the team's implementation brief. Review it before submission.
+
+## Integrated Android gateway on a private LAN
+
+Use the same local training group as the debug APK. From `track-a-web/`, install the updated Python lock file into the existing virtual environment and start the integrated server on this computer's private Wi-Fi IPv4 address (substitute its actual address).
+
+```bash
+.venv/bin/python -m pip install --no-cache-dir -r backend/requirements.lock
+.venv/bin/python scripts/local_demo.py --gateway-host 192.168.1.20
+```
+
+The launcher applies migrations, reuses the local demo database and prints the HTTPS origin. Privately transfer **only** `.local-demo/tls/ca.crt` to the training phone and install it as a user CA. Trust the same public CA in the test browser. Use the printed HTTPS origin for both the dashboard and the phone’s **Settings → Coordination gateway → Save address**. Enable relay on the phone. A private LAN with device-to-device connectivity is sufficient. Create a synthetic SOS, reconnect, and check **Inbox** as `coord`. The source should show destination confirmation. Triage the case and check the signed update on the source. Remove the demo CA after the exercise. The normal localhost-only launcher remains available.
+
+The [verification report](../docs/implementation-status.md) includes database upgrade coverage, rollback tests and device limitations. A coordinator can verify households, choose a lead responder and record partial aid. The warehouse account can record stock and accept or dispatch transfers without access to victim narratives.
+
+For a deployed API, terminate HTTPS at a trusted endpoint and supply `RELIEF_MESH_GROUP` pointing to a protected directory containing `public/root.pub`, `public/directory.cbor` and `private/gateway.crkey`. Mount only these files read-only. Use a system-trusted TLS chain with a release APK. Consult the [wire contract](../docs/mesh-wire-contract.md) for retries, validation and scoped polling.

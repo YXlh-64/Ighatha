@@ -9,6 +9,12 @@ export default function MyTasks() {
   const tasks = useLoad((s) => api.get<MyTask[]>('/tasks', undefined, s), [], 10000)
   const me = useLoad((s) => api.get<{ id: string; available: boolean; version: number }>('/volunteers/me', undefined, s), [])
   const [err, setErr] = useState<unknown>(null)
+  const [until,setUntil]=useState(''), [lat,setLat]=useState(''), [lon,setLon]=useState(''), [skill,setSkill]=useState('first_aid')
+  const [profileBusy,setProfileBusy]=useState(false), [notice,setNotice]=useState('')
+  async function update(fn:()=>Promise<unknown>) {
+    setProfileBusy(true);setErr(null);setNotice('')
+    try {await fn();me.reload();setNotice(t('common.saved'))} catch(e) {setErr(e)} finally {setProfileBusy(false)}
+  }
 
   async function toggleAvailable(v: boolean) {
     if (!me.data) return
@@ -37,7 +43,22 @@ export default function MyTasks() {
           </button>
         </div>
       </header>
-      <ErrorBox error={err || tasks.error} onRetry={tasks.reload} />
+      {me.data && <details className="card"><summary>{t('vol.profile')}</summary>
+        <form onSubmit={e=>{e.preventDefault();void update(()=>api.patch('/volunteers/me',{expected_version:me.data!.version,
+          available_until:until?new Date(until).toISOString():null}))}}>
+          <Field label={t('vol.until')}><input type="datetime-local" value={until} onChange={e=>setUntil(e.target.value)}/></Field>
+          <button disabled={profileBusy}>{t('common.save')}</button></form>
+        <form onSubmit={e=>{e.preventDefault();void update(()=>api.post(`/volunteers/me/skills/${skill}`))}}>
+          <Field label={t('res.skills')}><select value={skill} onChange={e=>setSkill(e.target.value)}>{['first_aid','medical','delivery','driving','assessment','repair','childcare'].map(k=><option key={k} value={k}>{t('skill.'+k,k)}</option>)}</select></Field>
+          <button disabled={profileBusy}>{t('vol.declare')}</button></form>
+        <form onSubmit={e=>{e.preventDefault();void update(()=>api.post('/volunteers/me/position',{expected_version:me.data!.version,
+          consent:true,latitude:Number(lat),longitude:Number(lon)}))}}>
+          <Field label={t('vol.lat')}><input type="number" step="any" min={-90} max={90} required value={lat} onChange={e=>setLat(e.target.value)}/></Field>
+          <Field label={t('vol.lon')}><input type="number" step="any" min={-180} max={180} required value={lon} onChange={e=>setLon(e.target.value)}/></Field>
+          <button disabled={profileBusy}>{t('vol.share')}</button>
+          <button type="button" disabled={profileBusy} onClick={()=>void update(()=>api.post('/volunteers/me/position',{expected_version:me.data!.version,consent:false}))}>{t('vol.withdraw')}</button>
+        </form>{notice && <p role="status">{notice}</p>}</details>}
+      <ErrorBox error={err || me.error || tasks.error} onRetry={tasks.reload} />
       {!tasks.data && <Loading />}
       {tasks.data?.length === 0 && <Empty text={t('tasks.empty')} />}
       <div className="cards">
@@ -78,6 +99,15 @@ function TaskCard({ task, onDone }: { task: MyTask; onDone: () => void }) {
   }
   const transition = (action: string, extra: Record<string, string> = {}) =>
     run(() => api.post(`/tasks/${task.id}/transition`, { expected_version: task.version, action, ...extra }))
+
+  function custody(path: string, id: string, version: number) {
+    const amount = Number(qty[id])
+    const keySlot = path + '/' + version + '/' + amount + '/' + reason
+    const key = keys[keySlot] ?? newId()
+    setKeys(prev => ({...prev, [keySlot]: key}))
+    void run(() => api.post(path, {quantity:amount, expected_version:version, reason}, {idempotencyKey:key}),
+      () => {setQty(prev => ({...prev,[id]:''})); setOk(t('common.saved'))})
+  }
 
   function deliver(resId: string) {
     const key = keys[resId] ?? newId()
@@ -139,6 +169,8 @@ function TaskCard({ task, onDone }: { task: MyTask; onDone: () => void }) {
                       <button type="submit" disabled={busy}>
                         {t('tasks.deliver')}
                       </button>
+                      <button type="button" className="secondary" disabled={busy || !(Number(qty[r.id]) > 0 && Number(qty[r.id]) <= r.remaining)}
+                        onClick={()=>custody(`/tasks/${task.id}/reservations/${r.id}/issue`, r.id, r.version)}>{t('custody.pickup')}</button>
                     </form>
                   )}
                 </div>
@@ -146,6 +178,16 @@ function TaskCard({ task, onDone }: { task: MyTask; onDone: () => void }) {
           </li>
         ))}
       </ul>
+      {task.custody.map(c => <div className="card" key={c.id}><h3>{t('custody.held')} · <bdi>{c.label}</bdi></h3>
+        <p><Id>{c.remaining}</Id> {c.unit}</p>
+        <Field label={t('req.qty')}><input type="number" min={1} max={c.remaining} value={qty[c.id] ?? ''}
+          onChange={e => setQty(prev => ({...prev,[c.id]:e.target.value}))}/></Field>
+        <Field label={t('common.reason')}><input value={reason} maxLength={300} onChange={e=>setReason(e.target.value)}/></Field>
+        <button disabled={busy || !active || !(Number(qty[c.id])>0 && Number(qty[c.id])<=c.remaining)}
+          onClick={()=>custody(`/custody/${c.id}/deliver`,c.id,c.version)}>{t('tasks.deliver')}</button>
+        <button className="secondary" disabled={busy || !reason.trim() || !(Number(qty[c.id])>0 && Number(qty[c.id])<=c.remaining)}
+          onClick={()=>custody(`/custody/${c.id}/return`,c.id,c.version)}>{t('custody.return')}</button>
+      </div>)}
       {active && (
         <>
           <div className="grid2">

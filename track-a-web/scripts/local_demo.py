@@ -1,6 +1,7 @@
 """Run the web demo and its own PostgreSQL cluster on a Linux or macOS workstation."""
 from __future__ import annotations
 
+import argparse
 import os
 import pwd
 import shlex
@@ -21,6 +22,9 @@ STATIC = ROOT / "web" / "dist"
 
 
 def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--gateway-host", help="private LAN IPv4 address for the HTTPS phone demo")
+    args = parser.parse_args()
     if not (STATIC / "index.html").is_file():
         raise SystemExit("Build the web interface first: cd web && npm ci && npm run build")
     if not ENV.is_file():
@@ -57,12 +61,26 @@ def main() -> None:
             os.environ.update(settings)
             os.environ.update(DATABASE_URL=url.render_as_string(), STATIC_DIR=str(STATIC),
                               APP_MODE="demo", LLM_MODE="off")
+            if args.gateway_host:
+                os.environ["SECURE_COOKIES"] = "true"
             sys.path.insert(0, str(ROOT / "backend"))
             from app.bootstrap import main as migrate_and_seed
 
             migrate_and_seed()
-            print("Open http://127.0.0.1:8000 · Ctrl+C stops the app and database.", flush=True)
-            uvicorn.run("app.main:app", host="127.0.0.1", port=8000)
+            if args.gateway_host:
+                from demo_tls import certificates
+                from app.adapters.mobile import configured_keys
+
+                os.environ.setdefault("RELIEF_MESH_GROUP", str(ROOT.parent/"track-b-mobile/mobile/.demo"))
+                configured_keys()
+                cert, key = certificates(STATE/"tls", args.gateway_host)
+                print(f"Gateway and dashboard: https://{args.gateway_host}:8443", flush=True)
+                print(f"Public CA for the training devices: {STATE/'tls/ca.crt'}", flush=True)
+                uvicorn.run("app.main:app", host=args.gateway_host, port=8443,
+                            ssl_certfile=cert, ssl_keyfile=key, proxy_headers=False, access_log=False)
+            else:
+                print("Open http://127.0.0.1:8000 · Ctrl+C stops the app and database.", flush=True)
+                uvicorn.run("app.main:app", host="127.0.0.1", port=8000)
         finally:
             subprocess.run([*ctl, "-m", "fast", "-w", "stop"], check=True)
 

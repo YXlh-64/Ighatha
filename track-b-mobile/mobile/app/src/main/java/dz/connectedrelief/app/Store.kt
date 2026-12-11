@@ -29,6 +29,9 @@ data class Packet(
     val forward: Boolean = true,
     val reported: Boolean = false,
     val uploaded: Boolean = false,
+    @ColumnInfo(defaultValue = "0") val uploadAttempts: Int = 0,
+    @ColumnInfo(defaultValue = "0") val nextUpload: Long = 0,
+    @ColumnInfo(defaultValue = "0") val rejected: Boolean = false,
 )
 
 @Entity(tableName = "incidents")
@@ -181,9 +184,15 @@ interface Store {
     suspend fun pruneMarkers(cutoff: Long)
 
     @Query(
-        "SELECT * FROM packets WHERE uploaded=0 AND expires>:now ORDER BY CASE WHEN kind<=2 THEN 0 ELSE 1 END, priority DESC,created LIMIT 16"
+        "SELECT * FROM packets WHERE uploaded=0 AND rejected=0 AND nextUpload<=:now AND expires>:now ORDER BY nextUpload, priority DESC,created LIMIT 16"
     )
     suspend fun uploads(now: Long): List<Packet>
+
+    @Query("UPDATE packets SET uploadAttempts=uploadAttempts+1, nextUpload=:next WHERE id=:id")
+    suspend fun retryUpload(id: String, next: Long)
+
+    @Query("UPDATE packets SET rejected=1 WHERE id=:id")
+    suspend fun rejectUpload(id: String)
 
     @Query("UPDATE packets SET uploaded=1 WHERE id=:id") suspend fun uploaded(id: String)
 
@@ -200,7 +209,8 @@ interface Store {
 
 @Database(
     entities = [Packet::class, IncidentRow::class, ResponseRow::class, Secret::class],
-    version = 1,
+    version = 2,
+    autoMigrations = [AutoMigration(from = 1, to = 2)],
 )
 abstract class ReliefDb : RoomDatabase() {
     abstract fun store(): Store

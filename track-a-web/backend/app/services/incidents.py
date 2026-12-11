@@ -98,7 +98,7 @@ def _add_need_lines(
                 unit=line.unit,
                 evidence=line.evidence,
                 source=source,
-                review_status="confirmed" if reviewer else "reported",
+                review_status="confirmed" if reviewer and (incident.area_id or incident.family_id) else "reported",
                 reviewer_id=reviewer,
                 reviewed_at=utcnow() if reviewer else None,
             )
@@ -429,6 +429,7 @@ def _reservations_view(db: Session, need_ids: list[uuid.UUID]):
             "warehouse": w.name,
             "warehouse_id": w.id,
             "expires_at": lot.expires_at,
+            "version": r.version,
             "allocated": r.allocated,
             "consumed": r.consumed,
             "released": r.released,
@@ -448,7 +449,7 @@ def get_incident(db: Session, p: Principal, incident_id: uuid.UUID) -> dict[str,
         from .auth import can_coordinate_incident
 
         if can_coordinate_incident(db, p, inc):
-            return _full_view(db, inc)
+            return _full_view(db, inc, p)
     if p.volunteer_id and db.execute(
         select(Task.id).where(Task.incident_id == inc.id, Task.assignee_id == p.volunteer_id)
     ).first():
@@ -463,7 +464,7 @@ def _area_view(db: Session, area_id: uuid.UUID | None):
     return {"id": a.id, "name": a.name, "name_ar": a.name_ar} if a else None
 
 
-def _full_view(db: Session, inc: Incident) -> dict[str, Any]:
+def _full_view(db: Session, inc: Incident, p: Principal) -> dict[str, Any]:
     needs = db.execute(
         select(Need).where(Need.incident_id == inc.id).order_by(Need.created_at, Need.id)
     ).scalars().all()
@@ -474,7 +475,7 @@ def _full_view(db: Session, inc: Incident) -> dict[str, Any]:
     if family:
         others = db.execute(
             select(Incident.id, Incident.public_ref, Incident.state, Incident.arrived_at).where(
-                Incident.family_id == family.id, Incident.id != inc.id
+                visible_incident_filter(p), Incident.family_id == family.id, Incident.id != inc.id
             )
         ).all()
         history = [{"id": o[0], "public_ref": o[1], "state": o[2], "arrived_at": o[3]} for o in others]
@@ -499,6 +500,8 @@ def _full_view(db: Session, inc: Incident) -> dict[str, Any]:
         "state": inc.state,
         "original_text": inc.original_text,
         "reported_severity": inc.reported_severity,
+        "reported_condition": inc.reported_condition,
+        "fix_at": inc.fix_at,
         "reviewed_severity": inc.reviewed_severity,
         "needs_review": inc.needs_review,
         "needs_reconcile": inc.needs_reconcile,
@@ -590,6 +593,9 @@ def lock_incident(db: Session, incident_id: uuid.UUID) -> Incident:
 
 
 def triage(db: Session, p: Principal, incident_id: uuid.UUID, data: TriageIn) -> Incident:
+    # Household merges lock the household before its cases. Use that order so a
+    # concurrent triage cannot link a case to an alias after the merge commits.
+    family = db.get(Family, data.family_id, with_for_update=True) if data.family_id is not None else None
     inc = lock_incident(db, incident_id)
     require_incident_coordinator(db, p, inc)
     check_version(inc, data.expected_version)
@@ -602,10 +608,9 @@ def triage(db: Session, p: Principal, incident_id: uuid.UUID, data: TriageIn) ->
             raise invalid("Unknown area", {"area_id": "unknown"})
         inc.area_id = data.area_id
     if data.family_id is not None:
-        fam = db.get(Family, data.family_id)
-        if fam is None or fam.org_id not in p.coordinator_orgs:
+        if family is None or family.merged_into or family.org_id not in p.coordinator_orgs:
             raise invalid("Unknown family", {"family_id": "unknown"})
-        inc.family_id = fam.id
+        inc.family_id = family.id
     if data.households is not None:
         inc.households = data.households
     for org_id in data.grant_org_ids:
@@ -642,9 +647,13 @@ def reconcile(db: Session, p: Principal, incident_id: uuid.UUID, expected_versio
     return inc
 
 
-def release_reservation(db: Session, actor: uuid.UUID, res: Reservation, reason: str) -> int:
+def release_reservation(db: Session, actor: uuid.UUID, res: Reservation, reason: str, quantity: int | None = None) -> int:
     """Release the unconsumed remainder of a reservation (caller holds the locks)."""
     remaining = res.allocated - res.consumed - res.released
+    if quantity is not None:
+        if not 0 < quantity <= remaining:
+            raise conflict("release_quantity", "Quantity exceeds the reserved remainder.")
+        remaining = quantity
     if remaining <= 0:
         return 0
     lot = db.execute(select(Lot).where(Lot.id == res.lot_id).with_for_update()).scalar_one()
@@ -751,6 +760,8 @@ def add_need(db: Session, p: Principal, data: NeedCreateIn) -> Need:
     require_incident_coordinator(db, p, inc)
     if inc.state in ("RESOLVED", "CANCELLED"):
         raise conflict("incident_closed", "This incident is closed.")
+    if not (inc.family_id or inc.area_id):
+        raise invalid("Link a household or affected area before confirming a need.")
     item = None
     if data.item_id:
         item = db.get(Item, data.item_id)
@@ -785,6 +796,8 @@ def patch_need(db: Session, p: Principal, need_id: uuid.UUID, data: NeedPatchIn)
     require_incident_coordinator(db, p, inc)
     need = db.execute(select(Need).where(Need.id == need_id).with_for_update()).scalar_one()
     check_version(need, data.expected_version)
+    if data.review_status == "confirmed" and not (inc.family_id or inc.area_id):
+        raise invalid("Link a household or affected area before confirming a need.")
     changes: dict[str, Any] = {}
     if data.kind is not None:
         need.kind = data.kind
@@ -793,6 +806,8 @@ def patch_need(db: Session, p: Principal, need_id: uuid.UUID, data: NeedPatchIn)
         need.category = data.category
         changes["category"] = data.category
     if data.clear_item:
+        if _has_reservation_or_delivery(db, need.id):
+            raise conflict("need_has_stock", "Keep the catalogue item for posted stock history.")
         need.item_id = None
         changes["item"] = None
     elif data.item_id is not None:
@@ -805,6 +820,8 @@ def patch_need(db: Session, p: Principal, need_id: uuid.UUID, data: NeedPatchIn)
         need.unit = item.unit
         changes["item"] = item.code
     if data.clear_quantity:
+        if _has_reservation_or_delivery(db, need.id):
+            raise conflict("need_has_stock", "Keep the assessed quantity for posted stock history.")
         need.quantity = None
         changes["quantity"] = None
     elif data.quantity is not None:

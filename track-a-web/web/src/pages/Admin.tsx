@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { api } from '../api'
-import { ErrorBox, Id, Loading, useLoad } from '../components'
+import { ErrorBox, Field, Id, Loading, useLoad } from '../components'
 import { useI18n } from '../i18n'
 import type { Org, Page } from '../types'
 
@@ -29,9 +29,10 @@ export default function Admin() {
   const accounts = useLoad((s) => api.get<Account[]>('/admin/accounts', undefined, s), [])
   const audit = useLoad((s) => api.get<Page<AuditRow>>('/admin/audit', { limit: 50 }, s), [])
   const [err, setErr] = useState<unknown>(null)
-  const act = async (path: string, reload: () => void) => {
+  const [name,setName]=useState(''), [reason,setReason]=useState('')
+  const act = async (path: string, reload: () => void, data?: object) => {
     try {
-      await api.post(path)
+      await api.post(path,data)
       setErr(null)
       reload()
     } catch (e) {
@@ -46,13 +47,20 @@ export default function Admin() {
       <div className="cols">
         <div className="card">
           <h2>{t('admin.orgs')}</h2>
+          <form onSubmit={e=>{e.preventDefault();void act('/organizations',()=>{orgs.reload();setName('')},{name})}}>
+            <Field label={t('org.name')}><input required maxLength={120} value={name} onChange={e=>setName(e.target.value)}/></Field>
+            <button>{t('org.register')}</button></form>
+          <Field label={t('org.why')}><input value={reason} onChange={e=>setReason(e.target.value)} maxLength={300}/></Field>
           {!orgs.data && <Loading />}
           <ul>
             {(orgs.data ?? []).map((o) => (
               <li key={o.id} className="row spread">
                 <span>{o.name}</span>
                 {o.approved ? (
-                  <span className="badge state-resolved">{t('admin.approved')}</span>
+                  <><span className="badge state-resolved">{t('admin.approved')}</span>
+                  {!o.is_default_intake && <button className="danger" disabled={!reason.trim()} onClick={()=>{
+                    if(window.confirm(t('org.confirm'))) void act(`/admin/organizations/${o.id}/suspend`,()=>{orgs.reload();setReason('')},{reason})
+                  }}>{t('org.suspend')}</button>}</>
                 ) : (
                   <button type="button" onClick={() => act(`/admin/organizations/${o.id}/approve`, orgs.reload)}>
                     {t('admin.approve')}

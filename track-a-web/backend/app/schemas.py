@@ -5,7 +5,7 @@ import uuid
 from datetime import datetime
 from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, field_validator
 
 NeedKind = Literal["goods", "service", "other"]
 Category = Literal[
@@ -158,7 +158,7 @@ class NeedPatchIn(Strict):
 
 
 class FamilyIn(Strict):
-    opaque_ref: str = Field(min_length=3, max_length=40)
+    opaque_ref: str = Field(default_factory=lambda: "HH-" + uuid.uuid4().hex[:16], min_length=3, max_length=40)
     household_size: int | None = Field(default=None, gt=0, le=200)
     area_id: uuid.UUID | None = None
     org_id: uuid.UUID
@@ -215,6 +215,8 @@ class StockMovementIn(Strict):
 
 
 class VolunteerPatchIn(Strict):
+    available_from: AwareDatetime | None = None
+    available_until: AwareDatetime | None = None
     expected_version: int
     available: bool | None = None
     capacity: int | None = Field(default=None, ge=0, le=20)
@@ -255,3 +257,90 @@ class Page(BaseModel):
     total: int
     limit: int
     offset: int
+
+
+class TransferView(BaseModel):
+    id: uuid.UUID
+    state: str
+    source_wh: uuid.UUID
+    destination_wh: uuid.UUID
+    item_id: uuid.UUID
+    requested: int
+    approved: int
+    dispatched: int
+    received: int
+    lost: int
+    in_transit: int
+    version: int
+
+
+class TransferResult(TransferView):
+    replayed: bool
+
+
+class CustodyResult(BaseModel):
+    id: uuid.UUID
+    issued: int
+    delivered: int
+    returned: int
+    remaining: int
+    version: int
+    replayed: bool
+
+
+class ItemTotal(BaseModel):
+    item: str
+    item_ar: str
+    unit: str
+
+
+class DeliveredTotal(ItemTotal):
+    quantity: int
+
+
+class InventoryTotal(ItemTotal):
+    available: int
+    reserved: int
+    quarantined: int
+    expired: int
+    expires_soon: int
+    in_transit: int
+
+
+class OutstandingTotal(ItemTotal):
+    item_id: uuid.UUID
+    area_id: uuid.UUID | None
+    area: str | None
+    area_ar: str | None
+    still_needed: int
+    reserved: int
+    open_to_allocation: int
+    lines: int
+
+
+class UnassessedArea(BaseModel):
+    id: uuid.UUID
+    name: str
+    name_ar: str
+    has_reports: bool
+
+
+class DashboardSummary(BaseModel):
+    generated_at: datetime
+    arrival_window_hours: int | None
+    distinct_incidents: int
+    open_incidents: int
+    unassigned_urgent: int
+    awaiting_review: int
+    partially_met_needs: int
+    confirmed_deliveries: int
+    delivered_by_item: list[DeliveredTotal]
+    outstanding: list[OutstandingTotal]
+    unknown_quantity_lines: int
+    open_service_lines: int
+    linked_households: int
+    unassessed_areas: list[UnassessedArea]
+    available_volunteers: int
+    verified_households: int
+    unreached_households: int
+    inventory: list[InventoryTotal]

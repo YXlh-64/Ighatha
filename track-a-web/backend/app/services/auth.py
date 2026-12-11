@@ -32,6 +32,7 @@ class Principal:
     display_name: str
     is_admin: bool
     coordinator_orgs: set[uuid.UUID] = field(default_factory=set)
+    warehouse_orgs: set[uuid.UUID] = field(default_factory=set)
     volunteer_orgs: set[uuid.UUID] = field(default_factory=set)
     volunteer_id: uuid.UUID | None = None
     csrf_token: str = ""
@@ -44,6 +45,14 @@ class Principal:
         if not self.coordinator_orgs or (org_id is not None and org_id not in self.coordinator_orgs):
             raise forbidden("coordinator access to this organization is required")
 
+    @property
+    def stock_orgs(self):
+        return self.coordinator_orgs | self.warehouse_orgs
+
+    def require_stock(self, org_id=None):
+        if not self.stock_orgs or (org_id is not None and org_id not in self.stock_orgs):
+            raise forbidden("warehouse access required")
+
     def require_admin(self) -> None:
         if not self.is_admin:
             raise forbidden("administrator access is required")
@@ -54,6 +63,8 @@ class Principal:
             out.append("admin")
         if self.coordinator_orgs:
             out.append("coordinator")
+        if self.warehouse_orgs:
+            out.append("warehouse_manager")
         if self.volunteer_id:
             out.append("volunteer")
         return out
@@ -78,7 +89,8 @@ def load_principal(db: Session, user: User, csrf: str = "") -> Principal:
         csrf_token=csrf,
     )
     for org_id, role in rows:
-        (p.coordinator_orgs if role == "coordinator" else p.volunteer_orgs).add(org_id)
+        scopes = {"coordinator": p.coordinator_orgs, "warehouse_manager": p.warehouse_orgs, "volunteer": p.volunteer_orgs}
+        scopes[role].add(org_id)
     if vol is not None and vol.org_id in p.volunteer_orgs:
         p.volunteer_id = vol.id
     return p

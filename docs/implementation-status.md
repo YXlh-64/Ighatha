@@ -1,0 +1,130 @@
+# Integrated platform verification
+
+## M0 · Contract and baseline
+
+The published Android v1 client sends one canonical CBOR event to POST /api/v1/mesh/events and binary inventory queries to POST /api/v1/mesh/updates. It verifies the exact target digest, signer membership, revision and recipient before accepting a receipt. Its identity key is (SHA-256 of owner signing public key, 16-byte request ID). CREATE and UPDATE carry complete snapshots. A disconnected relay can have only the latest revision. New wire uploads stage orphan UPDATEs until the matching CREATE arrives. An UPDATE-only carrier may therefore wait for another carrier. Legacy already-verified fixture imports retain their full-snapshot behavior. CANCEL is terminal in its owner's namespace. The existing Android action codes distinguish acceptance, progress and resolution but lack triage and assignment codes.
+
+Before integration the web API required an injected codec, returned JSON and placed every mesh snapshot in the AID inbox. The separate Python receiver understood Android envelopes but persisted them in SQLite. Reuse its crypto implementation and the web platform’s scoped PostgreSQL incident, need, audit and outbox services. Keep existing manual workflows and prior optional features intact. Synthetic web fixtures alone cannot establish interoperability. Database migrations must accept existing fixture rows without inventing original bytes for them.
+
+Baseline commands: `track-a-web/.venv/bin/python track-a-web/scripts/test_postgres.py` (95 passed, 1 isolation-profile skip), `npm run build && npm run lint` from web (passed), and `./mobile/gradlew -p mobile --offline :app:testDebugUnitTest :core:test :core:interopTest` (passed with cached host suites and a fresh HTTPS exchange).
+
+## M1 · Vertical ingestion
+
+INT-01, INT-02, INC-01: `app/adapters/wire.py`, `app/services/mobile_gateway.py`, Alembic 0002 and the existing incident service. Preserves original bytes and source identity, maps SOS/AID, coordinates, people, severity and stable need bits. Unknown requested quantities stay unknown. Staff operations use existing scopes. Signed wire cancellation requires staff review. Pending UPDATE rows have no incident until CREATE or terminal cancellation arrives. SQLite remains an independent protocol reference only.
+
+`:core:platformInteropTest :core:interopTest` passed. Two clients concurrently uploaded the same Kotlin SOS to the real FastAPI handler with PostgreSQL. Exactly one incident and two distinct need lines were visible to a coordinator, both clients obtained the same receipt, and Kotlin verified and decrypted it. Staging, wrong-scope cursor, modified bytes, oversized input and anonymous staff access were exercised. Full native backend regression passed 95 tests; the two Kotlin-dependent cases ran separately and one container isolation case was skipped.
+
+## M2 · Bidirectional synchronization
+
+INT-03: pending operational updates use the persisted outbox and are signed on a scoped gateway poll. Independent carriers can read the same packet; the cursor authenticates both owner and request. Source receipts bind a specific digest. Android stores transient retry attempts and deadlines in Room v2 (additive automatic migration from v1), distinguishes permanent rejection and maps encrypted platform stages into Arabic/English. The foreground relay probes local-network HTTPS as well as internet-capable networks. Native HTTPS mode reuses the training CA and provisions a short-lived leaf for the chosen private interface.
+
+M2 validation: `:core:platformInteropTest :app:testDebugUnitTest :core:test :app:assembleDebug` passed. Four Kotlin/platform cases include concurrent upload, encrypted triage return via independent queries, cancellation-first closure and a real TLS socket with the generated local CA. Desktop frontend build and lint passed. Device radios and hardware-backed Keystore remain pending.
+
+## M3 · Operations
+
+Migration 0003 and `api/teams.py` add organization suspension, scoped team rosters, membership approval and idempotent team enrollment. Assignment checks active approved membership and verified skills. Suspended organizations lose privileges on the next authenticated request. React Teams uses the scoped API and both locales. Full disposable PostgreSQL suite: 96 passed, five environment-specific skips (four Kotlin cases covered separately). Web build and lint passed.
+
+## M4 · Households and needs
+
+Migration 0004 and `api/households.py` implement scoped identity and history. Only the digest of a random QR token is stored. Rotation revokes older printouts. Staff may share minimum item/unit totals or explicitly merge records with a reason. Merging preserves original incidents and posted deliveries and flags linked cases for review. The React Households page provides search, registration, read-back, QR and merge controls. Existing need lines retain stable incident and source-line IDs. Revised mobile snapshots with unknown quantities preserve assessed quantities. Full database suite: 97 passed, five environment-specific skips. Web build/lint passed.
+
+## M5 · Stock, deliveries and transfers
+
+Migration 0005 adds warehouse-only membership, quarantined batches, field custody, participating warehouse IDs and transfer balances. A transfer has one catalogue item in canonical integer units. Each separate item is a separate transfer. Receiving never counts as household aid. Authorization is checked before idempotent replay. Source approval reserves a selected batch, dispatch reduces on-hand, partial receipt increases destination on-hand and a reasoned loss reduces transit. A physical custody return creates quarantined stock. Existing immediate delivery remains an atomic counter/pickup workflow.
+
+M5 verification passed 99 backend tests at the milestone checkpoint. The web bundle built and passed lint. Subsequent regression cases cover partial pickup and delivery, release, return to quarantine, delivery correction, competing reservations, cross-association transfer receipt, cancellation and recorded loss. A correction writes a negative delivery linked to the original and places the undelivered quantity in field custody. Returning it to a warehouse requires a separate physical check-in.
+
+## M6 · Dashboard and release verification
+
+The coordinator’s Coverage page reads `GET /api/v1/dashboard/summary`. The time selector filters cases by server arrival and reports delivery and need figures for that cohort. Inventory, verified households and volunteer capacity are current balances in the coordinator’s scope. Available stock excludes quarantined and expired batches. Stock and deliveries have separate totals per catalogue item and unit. A household is unreached when it is verified, canonical and has no positive net posted aid. Mesh retries create no additional households or cases.
+
+Migrations 0006–0010 add directory profiles, service areas, account-bound team invitations, explicit household verification, two-party case handoff, attributable need subjects, source links, delivery corrections, GPS fix time, envelope expiry and volunteer availability. A newly reported line can wait for a household or area. The SQL view `assessed_need_subjects` assigns each verified attributable line one household or one area, with household precedence when both are known. Receiving a mesh request never creates a household. Volunteer positions are optional manual inputs, rounded to 0.01 degrees and withheld from coordinator responses after four hours. Withdrawal clears the coordinates. Case handoff requires target acceptance before ownership changes. An invitation exposes only the public reference and participating organizations.
+
+### Reproduction from the repository root
+
+Use the native environment in the [web setup guide](../track-a-web/README.md#integrated-android-gateway-on-a-private-lan) and a configured Android SDK and compatible Gradle JVM. The browser exercises use a built frontend, the installed Playwright package and a local Chromium executable. The tests generate isolated credentials and start private PostgreSQL clusters. They do not use the operational demo database.
+
+```bash
+(cd track-a-web/web && npm ci && npm run build && npm run lint)
+python3 design/generate.py --check
+CHROMIUM_PATH=/usr/bin/chromium RELIEF_WEB_REGRESSION=1 \
+  track-a-web/.venv/bin/python track-a-web/scripts/test_postgres.py
+RELIEF_ANDROID_LOOP=1 track-a-web/.venv/bin/python track-a-web/scripts/test_postgres.py tests/test_device_gateway.py
+(cd track-b-mobile && CHROMIUM_PATH=/usr/bin/chromium RELIEF_EVIDENCE="$PWD/../docs/evidence" \
+  ./mobile/gradlew -p mobile --offline -PcaptureEvidence :core:platformInteropTest :app:testDebugUnitTest :core:test :app:assembleDebug)
+# The reference-gateway test also needs the Track B Python dependencies on PATH.
+(cd track-b-mobile && ./mobile/gradlew -p mobile --offline :core:interopTest)
+(cd track-a-web/backend && ../.venv/bin/python -m app.demo_cli export-openapi ../protocol/openapi.json)
+```
+
+| Verification on 11 December 2026 | Actual result |
+|---|---|
+| Native PostgreSQL suite with original browser workflows enabled | 110 passed, 10 skipped. Eight skips use the Kotlin driver, one uses the live Android harness, and one requires the isolated Docker network profile. The first nine passed separately. One Starlette test-client deprecation warning. |
+| Kotlin protocol → FastAPI → PostgreSQL → Kotlin, including Chromium | 8 passed. Covered trusted TLS, concurrent carriers, signed field observations, key retirement, rollback after signing, triage, assignment, acceptance, progress and merging household records with separate SOS cases and a posted delivery. |
+| Android Room and HTTPS round trip | Passed. A created a request offline. B stored the original and reopened its database. C received those bytes, called the real Android `Gateway.sync` with a test CA, and carried the receipt and staff triage update back through B to A. Only C contacted the server. A verified and decrypted the result. The encounters were deterministic. |
+| Original browser regression | All three Playwright scenarios passed on the disposable native server, including the prior coordination and volunteer delivery flow. |
+| Android build and host tests | Version 1.1 debug APK built with versionCode 2. Core has eight tests. The regular app run passed the v1-to-v2 live Room migration, two durable-storage tests and three Compose tests, including an Arabic 360-dp configuration at 150% font scale. The opt-in Android network test ran separately. Independent Python-receiver interoperability passed. |
+| Schema and recovery | Clean migration to head passed. A disposable database created at 0001 with an existing organization and household was upgraded, archived using pg_dump and restored into another database. Existing data and a database constraint were checked after restore. Separately, the Android migration opened a v1 database containing a queued golden packet, preserved its original bytes and initialized its retry fields. |
+| Build, interface and evidence | Web production build, ESLint and token parity passed. Chromium tested English desktop, Arabic narrow layout, keyboard navigation and page width. Real screenshots are linked in the [interface report](design-system.md). |
+| Physical and independent checks | `adb devices -l` listed zero devices. Physical Nearby exchange, device TLS setup, hardware Keystore, TalkBack and U01 independent walkthrough are NOT RUN. |
+
+### Acceptance evidence
+
+**PASS** refers to the stated environment. **PARTIAL** identifies the part exercised and what remains. **NOT RUN** identifies an unperformed gate. Automated evidence lives in [backend tests](../track-a-web/backend/tests), the [Kotlin protocol driver](../track-b-mobile/mobile/core/src/test/kotlin/dz/connectedrelief/protocol/Interop.kt), [Android UI and network tests](../track-b-mobile/mobile/app/src/test/java/dz/connectedrelief/app) and the [browser exercise](../track-a-web/web/e2e/mesh-browser.mjs).
+
+| ID | Result | Evidence |
+|---|---|---|
+| T01 | PASS | Compose first launch and offline save without account. Room persisted the case. |
+| T02 | PASS, deterministic transport | Android A–B–C test restarts B and uses C’s real HTTPS client. |
+| T03 | PASS | Real Kotlin SOS decrypted by the Python adapter. Owner opened signed encrypted returns. |
+| T04 | PASS | Concurrent duplicate POSTs produced one case, one event, two need lines and identical receipt bytes. |
+| T05 | PASS | Two valid signed field envelopes with the same ID and different bytes produced a conflict. |
+| T06 | PASS | Altered envelopes and invalid recipients/signatures rejected in protocol and platform suites. |
+| T07 | PASS | Reposting committed original bytes returned the stored complete outcome. |
+| T08 | PASS | Injected database interruption after signing caused a rollback and 503. Retrying committed once. |
+| T09 | PASS, v1 contract | Consecutive valid, invalid and valid packets had independent outcomes. V1 uploads one event per HTTP request. |
+| T10 | PASS | UPDATE returned 425 before CREATE and then applied to the same incident. |
+| T11 | PASS | Cancellation before CREATE plus an unrelated owner using the same request identifier never suppressed the legitimate case. |
+| T12 | PASS | Coordinator confirmation required. Unissued reservations released and completed delivery history preserved. |
+| T13 | PARTIAL | Stale and out-of-order backend snapshots, wire time bounds, local expiry rules and location timestamp covered. Extreme physical clock drift remains unmeasured. |
+| T14 | PASS | Independent polling carrier and return through B to original owner. An unrelated owner could not decrypt. |
+| T15 | PASS, configured roster | Altered and duplicate returns covered. Removing the field signer from the root-signed directory rejected its next upload and removed it from dissemination. Offline devices need the updated roster. |
+| T16 | PASS | Per-request authenticated cursor, changed scope rejected, replay yields identical ciphertext. |
+| T17 | PASS | Anonymous TLS client received 401 for staff inbox. |
+| T18 | PASS | Pending membership, live-session suspension and foreign organization, incident and household lookups covered. |
+| T19 | PASS | A coordinator with the volunteer’s own user ID could not verify that user’s declared medical skill. Another authorized coordinator could. |
+| T20 | PASS | Two concurrent assignment attempts with the same case version yielded one lead and one 409. Winning operation replayed. |
+| T21 | PARTIAL | Signed assignment, acceptance and start verified by Kotlin. Existing task workflow tests exercise completion. Physical volunteer operation remains pending. |
+| T22 | PASS, token lookup | Scoped lookup, rotation and obsolete-token rejection. Camera scanning a printed code remains a device check. |
+| T23 | PASS | Two independently signed SOS requests stayed separate. A coordinator merged their household records after one posted delivery. Both cases and their shared history remained visible, the moved case required review, and the database reported two cases, one linked household and one delivery. |
+| T24 | PASS | Ten litres requested, four delivered, remaining six. Delivered the remaining six across two reservations, leaving zero. |
+| T25 | PASS | Two requests for seven against ten produced one success and one conflict. |
+| T26 | PASS | Expired and quarantined batches excluded from usable stock and dispatch. Warehouse and coverage read back actual balances. |
+| T27 | PASS | Reserve ten, issue eight, deliver four, release two, return four to quarantine. |
+| T28 | PASS | Concurrent duplicate deliveries, repeated custody-delivery confirmation, changed transfer-receipt payload and compensating delivery correction covered by logistics/concurrency suites. |
+| T29 | PASS | Dispatch ten, receive six and four. No beneficiary delivery was created by transfer receipt. |
+| T30 | PASS | Cancel before dispatch and close a partially received shipment with documented loss. |
+| T31 | PASS | Distinct incident/household counts, unit-specific quantities, verified/unreached, scope and capacity checks. |
+| T32 | PASS, Chromium | Arabic narrow inbox, usable list without a map or external service. |
+| T33 | PARTIAL | Size bounds, strict CBOR, quota with Retry-After, expired session and CSRF exercised. Independent security assessment remains pending. |
+| T34 | PASS | Simulated interruption after status signing retained pending work and produced identical subsequent pages. |
+| T35 | PASS, host | Reopened Room relay, persisted cases, and repeatable post-commit polls tested. |
+| T36 | PASS at protocol boundary | Direct accountless upload and anonymous Android carrier use identical bytes and endpoint. |
+| T37 | PASS | Native upgrade, dump and restore into a fresh database with identity and constraints checked. |
+| T38 | PASS, automated and visual | Token generation, status mapping and actual Android/web captures. |
+| T39 | PARTIAL | First-launch local save without location passed. Physical permission-denial dialog and device GPS recovery NOT RUN. |
+| T40 | PASS, host | Three primary actions from home, explicit local save and idempotent repeated submission. Restart behavior covered by Room tests. |
+| T41 | PARTIAL | Relay storage differs from destination receipt, stale revisions ignored, cancellation waits for review. Full physical delayed/expired screen sequence NOT RUN. |
+| T42 | PARTIAL | Arabic Android at 150% text size and narrow RTL Chromium exercised. Full OS magnification and mixed-direction screen-reader review NOT RUN. |
+| T43 | PARTIAL | Keyboard navigation, labeled controls, automated contrast comparisons and focusable case link exercised. Human assistive-technology evaluation NOT RUN. |
+| T44 | PASS for exercised layouts | Desktop and narrow RTL browser inbox and case reading without a map, narrow Android essential action navigation. |
+| T45 | PARTIAL | Browser staff login, teams, household verification, stock history and prior volunteer flow, plus API denial/retry/conflict checks. Exhaustive per-role failure-state walkthrough NOT RUN. |
+| U01 | NOT RUN | Requires an independent participant. No timings, participant observations or radio results have been inferred from automation. |
+
+### Operational boundaries
+
+- The integration uses manual triage, assignment, stock and transfer operations. Existing optional planning and language-preview code from Track A remains separate. The native launcher runs with inference off.
+- The local implementation serves one organization group per gateway deployment. Distribute matching public Android assets and protect the gateway credential. Staff access is session-based, revocable and scoped on each request. See [wire and retention details](mesh-wire-contract.md).
+- Each transfer and receipt line uses the catalogue’s integer canonical unit. A multi-item shipment uses one transfer per item. There is no fractional-unit conversion. Stock alerts use recorded expiry and quarantine, without invented minimum-stock thresholds. An opaque QR can be exported or externally scanned and pasted. Association invitations are account-bound, one-use private codes that expire after 24 hours. Built-in camera scanning and multi-item shipment grouping are outstanding.
+- The demo retains identifiable operational data in PostgreSQL and backup archives. Limit it to synthetic records. A deployment needs a chosen case/backup retention period, managed key custody and a human access review before holding real records. Retiring a signing key on the server does not revoke it on phones that still have an older signed directory.
+- Historical per-milestone browser screenshots were not recorded at M0–M5. The M6 evidence was captured after the cumulative changes. The unperformed physical, accessibility and independent walkthrough gates remain open.

@@ -18,15 +18,39 @@ fun main(args: Array<String>) {
         val e = Event.source(owner, dir, newId(), 1, Kind.CREATE, Incident.SOS, snapshot, now)
         File(group, "source.cbor").writeBytes(e.raw)
         File(group, "owner.test").writeBytes(owner.encode())
+        val update = Event.source(owner, dir, e.request, 2, Kind.UPDATE, Incident.SOS, snapshot.copy(people = 3), now)
+        File(group, "update.cbor").writeBytes(update.raw)
         val cancel =
-            Event.source(owner, dir, e.request, 2, Kind.CANCEL, Incident.SOS, snapshot, now)
+            Event.source(owner, dir, e.request, 3, Kind.CANCEL, Incident.SOS, snapshot, now)
         File(group, "cancel.cbor").writeBytes(cancel.raw)
+        val other = Identity.new()
+        File(group, "other-cancel.cbor").writeBytes(Event.source(other, dir, e.request, 2, Kind.CANCEL, Incident.SOS, snapshot, now).raw)
+        val responder = Identity.read(File(group, "private/responder-1.crkey").readBytes())
+        File(group, "field.cbor").writeBytes(Event.response(responder, dir, e, null, Action.ACCEPTED, 1, "", now).raw)
+        val aid = snapshot.copy(fix = Fix(36750000, 3050000, 25, now - 180))
+        File(group, "aid.cbor").writeBytes(Event.source(owner, dir, newId(), 1, Kind.CREATE, Incident.AID, aid, now).raw)
     } else {
-        require(args[0] == "verify")
+        require(args[0] in listOf("verify", "verify-status", "verify-progress"))
         val e = Event.verify(File(group, "source.cbor").readBytes(), dir, now)
         val receipt = Event.verify(File(group, "receipt.cbor").readBytes(), dir, now)
         require(receipt.matches(e))
         val owner = Identity.read(File(group, "owner.test").readBytes())
         require(Cbor.decode(receipt.open(owner.box)).str(0) == "")
+        if (args[0] == "verify-progress") {
+            var seq = receipt.control!!.num(3)
+            for ((name, action) in listOf("ASSIGNED" to 0L, "ACCEPTED" to 1L, "IN_PROGRESS" to 2L)) {
+                val update = Event.verify(File(group, "$name.cbor").readBytes(), dir, now)
+                val control = update.control!!
+                require(update.matches(e) && control.num(2) == action && control.num(3) > seq)
+                require(Cbor.decode(update.open(owner.box)).str(0) == "CR_STATE/$name")
+                seq = control.num(3)
+            }
+        }
+        if (args[0] == "verify-status") {
+            val status = Event.verify(File(group, "status.cbor").readBytes(), dir, now)
+            require(status.matches(e) && status.control!!.num(3) > receipt.control!!.num(3))
+            require(Cbor.decode(status.open(owner.box)).str(0) == "CR_STATE/TRIAGED")
+            require(runCatching { status.open(Identity.new().box) }.isFailure)
+        }
     }
 }

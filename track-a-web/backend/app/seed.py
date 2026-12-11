@@ -60,6 +60,7 @@ USERS = [
     ("admin", "Demo Administrator", True, [], None),
     ("coord", "Samira (coordinator)", False,
      [("org.intake", "coordinator"), ("org.atlas", "coordinator"), ("org.amel", "coordinator")], None),
+    ("store.atlas", "Atlas stock manager (demo)", False, [("org.atlas","warehouse_manager")], None),
     ("coord.atlas", "Karim (Atlas coordinator)", False, [("org.atlas", "coordinator")], None),
     ("vol.atlas", "Yacine (Atlas volunteer)", False, [("org.atlas", "volunteer")],
      ("org.atlas", "area.hall", ["delivery", "driving"], [])),
@@ -73,11 +74,19 @@ DEMO_LOGINS = [u[0] for u in USERS]
 
 def seed_demo(db: Session, password: str | None = None) -> bool:
     if db.get(AppMeta, "demo_seeded") is not None:
+        uid = did("user.store.atlas")
+        if db.get(User,uid) is None:
+            account = db.get(User,did("user.coord"))
+            if account:
+                db.add(User(id=uid,login="store.atlas",display_name="Atlas stock manager (demo)",
+                            password_hash=hash_password(password or get_settings().demo_password or secrets.token_urlsafe(32))))
+                db.flush()
+                db.add(Membership(user_id=uid,org_id=did("org.atlas"),role="warehouse_manager",status="approved"))
         return False
     password = password or get_settings().demo_password
     if not password:
         password = secrets.token_urlsafe(12)
-        log.warning("DEMO_PASSWORD not set; generated a one-off password: %s", password)
+        log.warning("DEMO_PASSWORD absent; generated ephemeral demo credentials")
     now = utcnow()
     pw_hash = hash_password(password)
 
@@ -139,7 +148,7 @@ def seed_demo(db: Session, password: str | None = None) -> bool:
 
 
 def demo_accounts() -> list[dict[str, str]]:
-    roles = {"admin": "admin", "coord": "coordinator (intake, Atlas, Amel)",
+    roles = {"store.atlas": "warehouse manager (Atlas)", "admin": "admin", "coord": "coordinator (intake, Atlas, Amel)",
              "coord.atlas": "coordinator (Atlas only)", "vol.atlas": "volunteer (Hall Quarter)",
              "vol.amel": "volunteer (School Quarter)", "vol.new": "volunteer (unverified skill)"}
     return [{"login": k, "role": v} for k, v in roles.items()]

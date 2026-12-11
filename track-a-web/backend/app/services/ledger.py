@@ -15,7 +15,7 @@ from typing import Iterable
 from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
-from ..models import Delivery, Lot, Need, Reservation
+from ..models import FieldCustody, Delivery, Lot, Need, Reservation
 
 
 @dataclass
@@ -63,14 +63,23 @@ def quantities_for(db: Session, needs: list[Need]) -> dict[uuid.UUID, NeedQuanti
     ids = [n.id for n in needs]
     d = delivered_by_need(db, ids)
     r = reserved_by_need(db, ids)
-    return {n.id: compute(n.quantity, d.get(n.id, 0), r.get(n.id, 0)) for n in needs}
+    pending = dict(db.execute(select(Reservation.need_id, func.sum(
+        FieldCustody.issued-FieldCustody.delivered-FieldCustody.returned))
+        .join(Reservation, Reservation.id==FieldCustody.reservation_id)
+        .where(Reservation.need_id.in_(ids)).group_by(Reservation.need_id)).all())
+    quantities = {n.id: compute(n.quantity, d.get(n.id, 0), r.get(n.id, 0)) for n in needs}
+    for key, in_field in pending.items():
+        q = quantities[key]
+        if q.open_to_allocation is not None:
+            q.open_to_allocation = max(0, q.open_to_allocation - in_field)
+    return quantities
 
 
 def usable_lot_filter(now: datetime):
-    return or_(Lot.expires_at.is_(None), Lot.expires_at > now)
+    return Lot.quarantined.is_(False) & or_(Lot.expires_at.is_(None), Lot.expires_at > now)
 
 
 def lot_available(lot: Lot, now: datetime) -> int:
-    if lot.expires_at is not None and lot.expires_at <= now:
+    if lot.quarantined or (lot.expires_at is not None and lot.expires_at <= now):
         return 0
     return lot.on_hand - lot.reserved

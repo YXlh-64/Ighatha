@@ -63,12 +63,16 @@ def ts(nullable: bool = False, default: bool = False) -> Mapped[Any]:
 
 
 class Organization(Base):
+    contact: Mapped[str | None] = mapped_column(String(160))
+    legal_name: Mapped[str | None] = mapped_column(String(200))
+    version: Mapped[int] = mapped_column(Integer, default=1, server_default="1")
     __tablename__ = "organizations"
     id: Mapped[uuid.UUID] = pk()
     name: Mapped[str] = mapped_column(String(200), unique=True)
     approved: Mapped[bool] = mapped_column(Boolean, default=False)
     approved_by: Mapped[uuid.UUID | None] = fk("users.id", nullable=True)
     approved_at: Mapped[datetime | None] = ts(nullable=True)
+    suspension_reason: Mapped[str | None] = mapped_column(String(300))
     is_default_intake: Mapped[bool] = mapped_column(Boolean, default=False)
     created_at: Mapped[datetime] = ts(default=True)
     __table_args__ = (
@@ -104,7 +108,7 @@ class Membership(Base):
     created_at: Mapped[datetime] = ts(default=True)
     __table_args__ = (
         UniqueConstraint("user_id", "org_id", name="uq_membership_user_org"),
-        CheckConstraint("role in ('coordinator','volunteer')", name="ck_membership_role"),
+        CheckConstraint("role in ('coordinator','volunteer','warehouse_manager')", name="ck_membership_role"),
         CheckConstraint("status in ('pending','approved','revoked')", name="ck_membership_status"),
     )
 
@@ -131,7 +135,18 @@ class Area(Base):
     last_assessed_at: Mapped[datetime | None] = ts(nullable=True)
 
 
+class FamilyGrant(Base):
+    __tablename__ = "family_grants"
+    family_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("families.id"), primary_key=True)
+    org_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("organizations.id"), primary_key=True)
+    granted_by: Mapped[uuid.UUID] = fk("users.id")
+
+
 class Family(Base):
+    verified_at: Mapped[datetime | None] = ts(nullable=True)
+    qr_digest: Mapped[str | None] = mapped_column(String(64), unique=True)
+    merged_into: Mapped[uuid.UUID | None] = fk("families.id", nullable=True)
+    version: Mapped[int] = mapped_column(Integer, default=1)
     __tablename__ = "families"
     id: Mapped[uuid.UUID] = pk()
     opaque_ref: Mapped[str] = mapped_column(String(40), unique=True)
@@ -159,6 +174,7 @@ SEVERITIES = ("critical", "high", "normal")
 
 
 class Incident(Base):
+    fix_at: Mapped[datetime | None] = ts(nullable=True)
     __tablename__ = "incidents"
     id: Mapped[uuid.UUID] = pk()
     public_ref: Mapped[str] = mapped_column(String(24), unique=True)
@@ -195,6 +211,8 @@ class Incident(Base):
     mesh_owner_fp: Mapped[str | None] = mapped_column(String(128), nullable=True)
     mesh_request_id: Mapped[str | None] = mapped_column(String(128), nullable=True)
     source_revision: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    mesh_reply_key: Mapped[bytes | None] = mapped_column(LargeBinary)
+    reported_condition: Mapped[str | None] = mapped_column(String(16))
     # Online intake idempotency.
     submission_id: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True), nullable=True, unique=True
@@ -231,6 +249,7 @@ class IncidentGrant(Base):
 
 
 class MeshEvent(Base):
+    expires_at: Mapped[datetime | None] = ts(nullable=True)
     __tablename__ = "mesh_events"
     id: Mapped[uuid.UUID] = pk()
     event_id: Mapped[str] = mapped_column(String(128), unique=True)
@@ -242,6 +261,7 @@ class MeshEvent(Base):
     gateway_id: Mapped[str | None] = mapped_column(String(128), nullable=True)
     result: Mapped[str] = mapped_column(String(30))
     incident_id: Mapped[uuid.UUID | None] = fk("incidents.id", nullable=True)
+    wire_bytes: Mapped[bytes | None] = mapped_column(LargeBinary)
     receipt_event_bytes: Mapped[bytes | None] = mapped_column(LargeBinary, nullable=True)
     received_at: Mapped[datetime] = ts(default=True)
 
@@ -259,6 +279,8 @@ class Outbox(Base):
     event_ref: Mapped[str] = mapped_column(String(128), default="")
     status: Mapped[str] = mapped_column(String(20), default="pending")  # pending | signed
     payload: Mapped[dict[str, Any]] = mapped_column(JSONB, default=dict)
+    wire_id: Mapped[str | None] = mapped_column(String(32), unique=True)
+    expires_at: Mapped[datetime | None] = ts(nullable=True)
     signed_bytes: Mapped[bytes | None] = mapped_column(LargeBinary, nullable=True)
     created_at: Mapped[datetime] = ts(default=True)
     __table_args__ = (
@@ -336,6 +358,7 @@ class WarehouseArea(Base):
 
 
 class Lot(Base):
+    quarantined: Mapped[bool] = mapped_column(Boolean, default=False, server_default=text("false"))
     __tablename__ = "lots"
     id: Mapped[uuid.UUID] = pk()
     warehouse_id: Mapped[uuid.UUID] = fk("warehouses.id")
@@ -356,6 +379,11 @@ class Lot(Base):
 
 
 class Volunteer(Base):
+    area_lat: Mapped[float | None] = mapped_column(Float)
+    area_lon: Mapped[float | None] = mapped_column(Float)
+    position_at: Mapped[datetime | None] = ts(nullable=True)
+    available_from: Mapped[datetime | None] = ts(nullable=True)
+    available_until: Mapped[datetime | None] = ts(nullable=True)
     __tablename__ = "volunteers"
     id: Mapped[uuid.UUID] = pk()
     user_id: Mapped[uuid.UUID] = mapped_column(
@@ -485,6 +513,7 @@ class Reservation(Base):
 
 
 class Delivery(Base):
+    custody_id: Mapped[uuid.UUID | None] = fk("field_custody.id", nullable=True)
     __tablename__ = "deliveries"
     id: Mapped[uuid.UUID] = pk()
     need_id: Mapped[uuid.UUID] = fk("needs.id")
@@ -502,6 +531,8 @@ class Delivery(Base):
 
 
 class StockMovement(Base):
+    custody_id: Mapped[uuid.UUID | None] = fk("field_custody.id",nullable=True)
+    transfer_id: Mapped[uuid.UUID | None] = fk("transfers.id",nullable=True)
     __tablename__ = "stock_movements"
     id: Mapped[uuid.UUID] = pk()
     lot_id: Mapped[uuid.UUID] = fk("lots.id")
@@ -516,7 +547,7 @@ class StockMovement(Base):
     created_at: Mapped[datetime] = ts(default=True)
     __table_args__ = (
         CheckConstraint(
-            "kind in ('receipt','reserve','release','distribution','correction')",
+            "kind in ('receipt','reserve','release','distribution','correction','issue','return','transfer_dispatch','transfer_receive')",
             name="ck_movement_kind",
         ),
     )
@@ -558,3 +589,88 @@ class AppMeta(Base):
     __tablename__ = "app_meta"
     key: Mapped[str] = mapped_column(String(60), primary_key=True)
     value: Mapped[str] = mapped_column(String(200))
+
+
+class Team(Base):
+    __tablename__ = "teams"
+    id: Mapped[uuid.UUID] = pk()
+    org_id: Mapped[uuid.UUID] = fk("organizations.id")
+    name: Mapped[str] = mapped_column(String(120))
+    created_at: Mapped[datetime] = ts(default=True)
+    __table_args__ = (UniqueConstraint("org_id","name",name="uq_team_name"),)
+
+
+class TeamMember(Base):
+    __tablename__ = "team_members"
+    team_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("teams.id"), primary_key=True)
+    membership_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("memberships.id"), primary_key=True)
+
+
+class Transfer(Base):
+    __tablename__ = "transfers"
+    id: Mapped[uuid.UUID] = pk()
+    source_wh: Mapped[uuid.UUID] = fk("warehouses.id")
+    destination_wh: Mapped[uuid.UUID] = fk("warehouses.id")
+    item_id: Mapped[uuid.UUID] = fk("items.id")
+    lot_id: Mapped[uuid.UUID | None] = fk("lots.id",nullable=True)
+    destination_lot: Mapped[uuid.UUID | None] = fk("lots.id",nullable=True)
+    requested: Mapped[int] = mapped_column(Integer)
+    approved: Mapped[int] = mapped_column(Integer,default=0)
+    dispatched: Mapped[int] = mapped_column(Integer,default=0)
+    received: Mapped[int] = mapped_column(Integer,default=0)
+    lost: Mapped[int] = mapped_column(Integer,default=0)
+    state: Mapped[str] = mapped_column(String(24),default="requested")
+    version: Mapped[int] = mapped_column(Integer,default=1)
+    created_at: Mapped[datetime] = ts(default=True)
+    __table_args__ = (CheckConstraint("source_wh <> destination_wh AND requested > 0 AND approved BETWEEN 0 AND requested AND dispatched BETWEEN 0 AND approved AND received >= 0 AND lost >= 0 AND received+lost <= dispatched",name="ck_transfer_balance"),)
+
+
+class FieldCustody(Base):
+    __tablename__ = "field_custody"
+    id: Mapped[uuid.UUID] = pk()
+    reservation_id: Mapped[uuid.UUID] = fk("reservations.id")
+    task_id: Mapped[uuid.UUID] = fk("tasks.id")
+    issued: Mapped[int] = mapped_column(Integer)
+    delivered: Mapped[int] = mapped_column(Integer,default=0)
+    returned: Mapped[int] = mapped_column(Integer,default=0)
+    version: Mapped[int] = mapped_column(Integer,default=1)
+    created_at: Mapped[datetime] = ts(default=True)
+    __table_args__ = (CheckConstraint("issued > 0 AND delivered >= 0 AND returned >= 0 AND delivered+returned <= issued",name="ck_custody_balance"),)
+
+
+class Handoff(Base):
+    __tablename__ = "case_handoffs"
+    id: Mapped[uuid.UUID] = pk()
+    incident_id: Mapped[uuid.UUID] = fk("incidents.id")
+    source_org: Mapped[uuid.UUID] = fk("organizations.id")
+    target_org: Mapped[uuid.UUID] = fk("organizations.id")
+    offered_by: Mapped[uuid.UUID] = fk("users.id")
+    state: Mapped[str] = mapped_column(String(12), default="pending")
+    created_at: Mapped[datetime] = ts(default=True)
+    __table_args__ = (
+        CheckConstraint("source_org <> target_org AND state IN ('pending','accepted','declined')", name="ck_handoff"),
+        Index("uq_pending_handoff", "incident_id", unique=True, postgresql_where=text("state = 'pending'")),
+    )
+
+
+class NeedSource(Base):
+    __tablename__ = "need_sources"
+    need_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("needs.id"), primary_key=True)
+    incident_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("incidents.id"), primary_key=True)
+    linked_by: Mapped[uuid.UUID] = fk("users.id")
+
+
+class OrganizationArea(Base):
+    __tablename__ = "organization_areas"
+    org_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("organizations.id"), primary_key=True)
+    area_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("areas.id"), primary_key=True)
+
+
+class Invitation(Base):
+    __tablename__ = "membership_invitations"
+    id: Mapped[uuid.UUID] = pk()
+    membership_id: Mapped[uuid.UUID] = fk("memberships.id")
+    digest: Mapped[str] = mapped_column(String(64), unique=True)
+    issuer: Mapped[uuid.UUID] = fk("users.id")
+    expires_at: Mapped[datetime] = ts()
+    used_at: Mapped[datetime | None] = ts(nullable=True)

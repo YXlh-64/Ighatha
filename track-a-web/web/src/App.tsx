@@ -1,7 +1,11 @@
 import { useEffect, useState } from 'react'
 import { api, ApiError, setCsrf } from './api'
-import { Loading, navigate, useHashRoute } from './components'
+import { Loading, Field, ErrorBox, navigate, useHashRoute } from './components'
 import { useI18n } from './i18n'
+import Households from './pages/Households'
+import Warehouse from './pages/Warehouse'
+import Transfers from './pages/Transfers'
+import Teams from './pages/Teams'
 import Admin from './pages/Admin'
 import Coverage from './pages/Coverage'
 import IncidentDetail from './pages/IncidentDetail'
@@ -16,8 +20,20 @@ function homeFor(me: Me | null): string {
   if (!me) return '/request'
   if (me.roles.includes('coordinator')) return '/inbox'
   if (me.roles.includes('volunteer')) return '/tasks'
+  if (me.roles.includes('warehouse_manager')) return '/warehouse'
   if (me.roles.includes('admin')) return '/admin'
   return '/request'
+}
+
+function PendingMembership({onApproved}:{onApproved:(m:Me)=>void}) {
+  const {t}=useI18n()
+  const [token,setToken]=useState(''),[busy,setBusy]=useState(false),[error,setError]=useState<unknown>()
+  return <div className="card narrow"><p>{t('join.pending')}</p><form onSubmit={async e=>{
+    e.preventDefault();setBusy(true);setError(null)
+    try {await api.post('/invitations/accept',{token:token.trim()});onApproved(await api.get<Me>('/auth/me'))}
+    catch(err) {setError(err)} finally {setBusy(false)}
+  }}><Field label={t('join.token')}><input dir="ltr" value={token} onChange={e=>setToken(e.target.value)} required/></Field>
+    <button disabled={busy}>{t('join.accept')}</button></form><ErrorBox error={error}/></div>
 }
 
 export default function App() {
@@ -67,6 +83,10 @@ export default function App() {
   else if (!me) page = <Login onLogin={onLogin} />
   else if (path === '/inbox' && isCoord) page = <Inbox params={params} />
   else if (path.startsWith('/incidents/') && (isCoord || isVol)) page = <IncidentDetail key={path} id={path.split('/')[2]} me={me} />
+  else if (path === '/families' && isCoord) page = <Households me={me} />
+  else if (path === '/warehouse' && (isCoord || roles.includes('warehouse_manager'))) page = <Warehouse />
+  else if (path === '/transfers' && (isCoord || roles.includes('warehouse_manager'))) page = <Transfers />
+  else if (path === '/teams' && isCoord) page = <Teams me={me} />
   else if (path === '/resources' && isCoord) page = <Resources />
   else if (path === '/coverage' && isCoord) page = <Coverage />
   else if (path === '/tasks' && isVol) page = <MyTasks />
@@ -82,7 +102,7 @@ export default function App() {
   return (
     <div className="app">
       <a className="skip" href="#main" onClick={(e) => (e.preventDefault(), document.getElementById('main')?.focus())}>
-        Skip to content
+        {t('nav.skip')}
       </a>
       <header className="topbar">
         <a className="brand" href="#/">
@@ -92,6 +112,10 @@ export default function App() {
           {link('/request', t('nav.request'))}
           {isCoord && link('/inbox', t('nav.inbox'))}
           {isCoord && link('/resources', t('nav.resources'))}
+          {isCoord && link('/families', t('family.title'))}
+          {(isCoord || roles.includes('warehouse_manager')) && link('/warehouse', t('stock.manage'))}
+          {(isCoord || roles.includes('warehouse_manager')) && link('/transfers', t('tr.title'))}
+          {isCoord && link('/teams', t('teams.title'))}
           {isCoord && link('/coverage', t('nav.coverage'))}
           {isVol && link('/tasks', t('nav.tasks'))}
           {isAdmin && link('/admin', t('nav.admin'))}
@@ -116,6 +140,7 @@ export default function App() {
       </header>
       <div className="demo-banner">{t('app.demo')}</div>
       <main id="main" tabIndex={-1}>
+        {me && !me.roles.length && <PendingMembership onApproved={onLogin}/>}
         {page}
       </main>
     </div>

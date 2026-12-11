@@ -43,11 +43,11 @@ def list_items(db: Session) -> list[dict[str, Any]]:
 
 
 def list_warehouses(db: Session, p: Principal) -> list[dict[str, Any]]:
-    p.require_coordinator()
+    p.require_stock()
     now = utcnow()
     soon = now + timedelta(days=7)
     whs = db.execute(
-        select(Warehouse).where(Warehouse.org_id.in_(p.coordinator_orgs)).order_by(Warehouse.name)
+        select(Warehouse).where(Warehouse.org_id.in_(p.stock_orgs)).order_by(Warehouse.name)
     ).scalars().all()
     orgs = {o.id: o.name for o in db.execute(select(Organization)).scalars()}
     areas = {a.id: a for a in db.execute(select(Area)).scalars()}
@@ -76,7 +76,7 @@ def list_warehouses(db: Session, p: Principal) -> list[dict[str, Any]]:
                           "reachable": c.reachable} for c in cov],
             "stock": list(stock.values()),
             "lots": [{"id": lot.id, "item_id": lot.item_id, "item": items[lot.item_id].code,
-                      "expires_at": lot.expires_at, "on_hand": lot.on_hand, "reserved": lot.reserved,
+                      "expires_at": lot.expires_at, "quarantined":lot.quarantined, "on_hand": lot.on_hand, "reserved": lot.reserved,
                       "available": lot_available(lot, now), "version": lot.version} for lot in lots],
             "version": w.version,
         })
@@ -129,7 +129,7 @@ def create_lot(db: Session, p: Principal, data: LotIn) -> Lot:
     w = db.get(Warehouse, data.warehouse_id)
     if w is None:
         raise not_found("warehouse")
-    p.require_coordinator(w.org_id)
+    p.require_stock(w.org_id)
     if db.get(Item, data.item_id) is None:
         raise invalid("Unknown item", {"item_id": "unknown"})
     lot = Lot(warehouse_id=w.id, item_id=data.item_id, expires_at=data.expires_at, on_hand=data.quantity)
@@ -152,13 +152,31 @@ def _lot_org(db: Session, lot: Lot) -> uuid.UUID:
     return db.get(Warehouse, lot.warehouse_id).org_id  # type: ignore[union-attr]
 
 
+def authorize_stock_movement(db, p, data):
+    """Apply current warehouse and case grants before replaying a saved operation."""
+    p.require_stock()
+    lot_id, need_id = data.lot_id, data.need_id
+    if data.kind == "release" and data.reservation_id:
+        reservation = db.get(Reservation, data.reservation_id)
+        if reservation is None: raise not_found("reservation")
+        lot_id, need_id = reservation.lot_id, reservation.need_id
+    if lot_id:
+        lot = db.get(Lot, lot_id)
+        if lot is None: raise not_found("lot")
+        p.require_stock(_lot_org(db, lot))
+    if need_id:
+        need = db.get(Need, need_id)
+        if need is None: raise not_found("need")
+        require_incident_coordinator(db, p, db.get(Incident, need.incident_id))
+
+
 def stock_movement(db: Session, p: Principal, data: StockMovementIn) -> dict[str, Any]:
-    p.require_coordinator()
+    p.require_stock()
     if data.kind == "receipt":
         if not data.lot_id or data.quantity <= 0:
             raise invalid("receipt needs lot_id and a positive quantity")
         lot = _lock_lot(db, data.lot_id)
-        p.require_coordinator(_lot_org(db, lot))
+        p.require_stock(_lot_org(db, lot))
         check_version(lot, data.expected_version)
         lot.on_hand += data.quantity
         bump(lot)
@@ -170,7 +188,7 @@ def stock_movement(db: Session, p: Principal, data: StockMovementIn) -> dict[str
         if not data.lot_id or not data.reason:
             raise invalid("correction needs lot_id and a reason", {"reason": "required"})
         lot = _lock_lot(db, data.lot_id)
-        p.require_coordinator(_lot_org(db, lot))
+        p.require_stock(_lot_org(db, lot))
         check_version(lot, data.expected_version)
         if lot.on_hand + data.quantity < lot.reserved:
             raise conflict("insufficient_stock", "A correction cannot drop on-hand below reserved stock.")
@@ -195,7 +213,7 @@ def stock_movement(db: Session, p: Principal, data: StockMovementIn) -> dict[str
     inc = lock_incident(db, need.incident_id)  # type: ignore[union-attr]
     require_incident_coordinator(db, p, inc)
     res = db.execute(select(Reservation).where(Reservation.id == res.id).with_for_update()).scalar_one()
-    released = release_reservation(db, p.user_id, res, data.reason or "released by coordinator")
+    released = release_reservation(db, p.user_id, res, data.reason or "released by coordinator", data.quantity)
     touch(db, inc, "reservation_released")
     audit(db, p.user_id, "stock.release", "reservation", res.id, version=res.version, incident_id=inc.id,
           quantity=released, reason=data.reason)
@@ -212,7 +230,7 @@ def manual_reserve(db: Session, p: Principal, need_id: uuid.UUID, lot_id: uuid.U
     require_incident_coordinator(db, p, inc)
     need = db.execute(select(Need).where(Need.id == need_id).with_for_update()).scalar_one()
     lot = _lock_lot(db, lot_id)
-    p.require_coordinator(_lot_org(db, lot))
+    p.require_stock(_lot_org(db, lot))
     now = utcnow()
     if inc.state in ("RESOLVED", "CANCELLED") or inc.cancellation_status != "none":
         raise conflict("incident_closed", "This incident is closed or being cancelled.")
@@ -310,7 +328,7 @@ def confirm_delivery(db: Session, p: Principal, data: DeliveryIn, idem_key: str 
                                         IdempotencyKey.operation == "delivery",
                                         IdempotencyKey.key == idem_key)
     ).first()
-    if not already and lot.expires_at is not None and lot.expires_at <= utcnow():
+    if not already and (lot.quarantined or (lot.expires_at is not None and lot.expires_at <= utcnow())):
         # Unusable stock: flag the reservation for release and replanning (committed by caller).
         res.needs_release = True
         bump(res)

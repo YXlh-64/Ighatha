@@ -1,6 +1,7 @@
 """Volunteers, verified skills, eligibility, assignment and responder task transitions."""
 from __future__ import annotations
 
+from datetime import timedelta
 import uuid
 from typing import Any
 
@@ -9,6 +10,7 @@ from sqlalchemy.orm import Session
 
 from ..errors import AppError, conflict, invalid, not_found
 from ..models import (
+    Membership,
     ACTIVE_TASK_STATES,
     Area,
     Incident,
@@ -26,7 +28,7 @@ from .common import audit, bump, check_version
 from .incidents import _reservations_view, lock_incident, serialize_need, touch
 from .ledger import quantities_for
 
-SKILLS = ("delivery", "driving", "first_aid", "assessment", "repair", "childcare")
+SKILLS = ("delivery", "driving", "first_aid", "medical", "assessment", "repair", "childcare")
 CATEGORY_SKILL = {"transport": "driving", "health": "first_aid", "livelihood": "repair"}
 
 
@@ -54,6 +56,8 @@ def list_volunteers(db: Session, p: Principal, incident_id: uuid.UUID | None, sk
     rows = db.execute(
         select(Volunteer, User)
         .join(User, User.id == Volunteer.user_id)
+        .join(Membership,(Membership.user_id==User.id) & (Membership.org_id==Volunteer.org_id))
+        .where(Membership.role=="volunteer", Membership.status=="approved")
         .where(Volunteer.org_id.in_(p.coordinator_orgs), User.status == "active")
         .order_by(User.display_name)
     ).all()
@@ -72,7 +76,7 @@ def list_volunteers(db: Session, p: Principal, incident_id: uuid.UUID | None, sk
             want = skill or "delivery"
             if not any(s.skill == want and s.verified for s in skills.get(v.id, [])):
                 reasons.append("skill_not_verified")
-            if not v.available:
+            if not available_now(v, utcnow()):
                 reasons.append("unavailable")
             if active >= v.capacity:
                 reasons.append("at_capacity")
@@ -83,7 +87,7 @@ def list_volunteers(db: Session, p: Principal, incident_id: uuid.UUID | None, sk
         out.append({
             "id": v.id, "user_id": u.id, "name": u.display_name, "org": orgs.get(v.org_id),
             "org_id": v.org_id, "area": {"id": v.area_id, "name": areas[v.area_id].name} if v.area_id in areas else None,
-            "available": v.available, "capacity": v.capacity, "active_tasks": active,
+            "position": position_for(v), "available": available_now(v, utcnow()), "capacity": v.capacity, "active_tasks": active,
             "skills": [{"skill": s.skill, "verified": s.verified} for s in skills.get(v.id, [])],
             "eligible": inc is not None and not reasons, "ineligible_reasons": reasons,
             "version": v.version,
@@ -91,6 +95,18 @@ def list_volunteers(db: Session, p: Principal, incident_id: uuid.UUID | None, sk
     if inc is not None:
         out.sort(key=lambda r: (not r["eligible"], r["active_tasks"], r["name"]))
     return out
+
+
+def position_for(vol):
+    if vol.position_at is None: return {"status":"unknown"}
+    if vol.position_at < utcnow()-timedelta(hours=4): return {"status":"stale"}
+    return {"status":"shared", "lat":vol.area_lat, "lon":vol.area_lon,
+            "at":vol.position_at, "precision_degrees":0.01}
+
+
+def available_now(vol, now):
+    return vol.available and (not vol.available_from or vol.available_from <= now) and (
+        not vol.available_until or vol.available_until > now)
 
 
 def assign(db: Session, p: Principal, incident_id: uuid.UUID, data: AssignIn) -> Task:
@@ -123,12 +139,16 @@ def assign(db: Session, p: Principal, incident_id: uuid.UUID, data: AssignIn) ->
     vol = db.execute(select(Volunteer).where(Volunteer.id == data.volunteer_id).with_for_update()).scalar_one_or_none()
     if vol is None or vol.org_id not in p.coordinator_orgs:
         raise invalid("Unknown volunteer", {"volunteer_id": "unknown"})
+    if not db.scalar(select(Membership.id).join(User, User.id == Membership.user_id).where(
+            Membership.user_id == vol.user_id, Membership.org_id == vol.org_id,
+            Membership.role == "volunteer", Membership.status == "approved", User.status == "active")):
+        raise conflict("volunteer_unavailable", "An approved active volunteer is required.")
     skill = db.execute(
         select(VolunteerSkill).where(VolunteerSkill.volunteer_id == vol.id, VolunteerSkill.skill == data.skill)
     ).scalar_one_or_none()
     if skill is None or not skill.verified:
         raise conflict("skill_not_verified", f"This volunteer has no verified '{data.skill}' skill.")
-    if not vol.available:
+    if not available_now(vol, utcnow()):
         raise conflict("volunteer_unavailable", "This volunteer is not available.")
     if inc.area_id is None or vol.area_id != inc.area_id:
         raise conflict("outside_service_area", "This volunteer does not serve the incident's area.")
@@ -213,7 +233,7 @@ def my_tasks(db: Session, p: Principal) -> list[dict[str, Any]]:
         select(Task).where(Task.assignee_id == p.volunteer_id).order_by(
             Task.state.in_(ACTIVE_TASK_STATES).desc(), Task.created_at.desc())
     ).scalars().all()
-    from ..models import Item
+    from ..models import Item, FieldCustody, Reservation
 
     items = {i.id: i for i in db.execute(select(Item)).scalars()}
     areas = {a.id: a for a in db.execute(select(Area)).scalars()}
@@ -240,6 +260,13 @@ def my_tasks(db: Session, p: Principal) -> list[dict[str, Any]]:
             },
             "needs": [serialize_need(n, qty[n.id], items) for n in needs],
             "reservations": _reservations_view(db, [n.id for n in needs]),
+            "custody": [{"id": c.id, "label": n.original_label, "unit": n.unit, "version": c.version,
+                         "remaining": c.issued-c.delivered-c.returned}
+                        for c,n in db.execute(select(FieldCustody,Need)
+                            .join(Reservation,Reservation.id==FieldCustody.reservation_id)
+                            .join(Need,Need.id==Reservation.need_id)
+                            .where(FieldCustody.task_id==t.id,FieldCustody.issued>FieldCustody.delivered+FieldCustody.returned)
+                            .order_by(FieldCustody.created_at,FieldCustody.id))],
         })
     return out
 
@@ -251,6 +278,11 @@ def patch_me(db: Session, p: Principal, data: VolunteerPatchIn) -> Volunteer:
     check_version(vol, data.expected_version)
     if data.available is not None:
         vol.available = data.available
+    for field in ("available_from", "available_until"):
+        if field in data.model_fields_set:
+            setattr(vol, field, getattr(data, field))
+    if vol.available_from and vol.available_until and vol.available_from >= vol.available_until:
+        raise invalid("Availability must end after its starting time.")
     if data.capacity is not None:
         vol.capacity = data.capacity
     if data.area_id is not None:
@@ -270,6 +302,8 @@ def verify_skill(db: Session, p: Principal, volunteer_id: uuid.UUID, skill: str)
     if vol is None:
         raise not_found("volunteer")
     p.require_coordinator(vol.org_id)
+    if vol.user_id == p.user_id:
+        raise AppError(403, "self_verification", "Another coordinator must verify the skill.")
     row = db.execute(
         select(VolunteerSkill).where(VolunteerSkill.volunteer_id == vol.id, VolunteerSkill.skill == skill)
     ).scalar_one_or_none()

@@ -10,6 +10,7 @@ export default defineConfig({
   reporter: [['list']],
   use: {
     baseURL: process.env.BASE_URL ?? 'http://localhost:8001',
+    launchOptions: { executablePath: process.env.CHROMIUM_PATH },
     trace: 'retain-on-failure',
     screenshot: 'only-on-failure',
   },

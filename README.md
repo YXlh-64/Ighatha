@@ -21,11 +21,13 @@ Build one APK for the training group. The sender and relay can participate immed
 flowchart LR
     S["Android sender"] <-->|"Nearby"| R["Relay phone"]
     R <-->|"Later encounter"| F["Field responder"]
-    R <-->|"HTTPS"| G["Track B reference receiver"]
-    W["Track A web interface"] <--> A["FastAPI coordination API"]
+    R <-->|"Encrypted CBOR over HTTPS"| A["FastAPI coordination API"]
+    W["Track A web interface"] <--> A
     A <--> D[("PostgreSQL")]
 ```
 
-The mobile reference receiver can verify an encrypted upload and return a signed receipt. The dashboard demonstrates its coordination workflow with web submissions and synthetic gateway fixtures. Live delivery from a phone into the dashboard still requires the Track A mesh codec adapter.
+The Android app and web dashboard share a PostgreSQL-backed coordination gateway. An offline phone creates a signed SOS or aid request. A carrier with network access uploads the original encrypted packet over HTTPS. A coordinator reviews and assigns the case, and the phone can receive a signed receipt and subsequent status through a different carrier. Opening the dashboard, registering a household and recording a stock movement each use the same database.
+
+Start with the [native HTTPS setup](track-a-web/README.md#integrated-android-gateway-on-a-private-lan). See the [wire contract](docs/mesh-wire-contract.md), [verification results and remaining gates](docs/implementation-status.md) and [shared interface guide](docs/design-system.md).
 
 The organizer’s brief and the team’s implementation SRS are under `docs/`. Each track contains its own source, fixtures, build files and run instructions. [Challenge PDF](docs/2.%20DevFest%20challenge%20-%20Connected%20Relief.pdf) · [Engineering SRS](docs/Connected_Relief_SRS.md)

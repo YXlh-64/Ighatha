@@ -15,28 +15,21 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.*
 import dz.connectedrelief.protocol.*
 
-val Pine = Color(0xff164c40)
-val Ink = Color(0xff173a32)
-val Paper = Color(0xfff6f7f1)
-val Muted = Color(0xff48655b)
-val Line = Color(0xffcdd8cf)
-val Lime = Color(0xffd5f5a6)
-val Brick = Color(0xffa6382d)
 val LocalArabic = compositionLocalOf { false }
 
 @Composable fun t(en: String, ar: String) = if (LocalArabic.current) ar else en
 
 @Composable
 fun heading(text: String) =
-    Text(text, color = Ink, fontSize = 29.sp, lineHeight = 35.sp, fontWeight = FontWeight.Bold)
+    Text(text, color = Ink, fontSize = TypeTitle, lineHeight = 35.sp, fontWeight = FontWeight.Bold)
 
 @Composable
 fun section(text: String) =
-    Text(text, color = Ink, fontSize = 19.sp, lineHeight = 25.sp, fontWeight = FontWeight.SemiBold)
+    Text(text, color = Ink, fontSize = TypeSection, lineHeight = 25.sp, fontWeight = FontWeight.SemiBold)
 
-@Composable fun note(text: String) = Text(text, color = Muted, fontSize = 14.sp, lineHeight = 21.sp)
+@Composable fun note(text: String) = Text(text, color = Muted, fontSize = TypeCaption, lineHeight = 21.sp)
 
-val shape = RoundedCornerShape(18.dp)
+val shape = RoundedCornerShape(CornerRadius)
 
 private val glyphs =
     mapOf(
@@ -98,7 +91,7 @@ fun Brand() {
         }
         Text(
             t("Connected Relief", "إغاثة متصلة"),
-            fontSize = 19.sp,
+            fontSize = TypeSection,
             color = Ink,
             fontWeight = FontWeight.Bold,
         )
@@ -171,8 +164,8 @@ fun Panel(content: @Composable ColumnScope.() -> Unit) {
         Modifier.fillMaxWidth()
             .background(Color.White, shape)
             .border(1.dp, Line, shape)
-            .padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
+            .padding(SpacingMedium),
+        verticalArrangement = Arrangement.spacedBy(SpacingSmall),
         content = content,
     )
 }

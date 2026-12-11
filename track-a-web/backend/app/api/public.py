@@ -4,6 +4,8 @@ from __future__ import annotations
 from typing import Any
 
 from fastapi import APIRouter, Depends, Request, Response
+from fastapi.encoders import jsonable_encoder
+from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 from sqlalchemy import select, text
 from sqlalchemy.orm import Session
@@ -23,7 +25,22 @@ from ..services.auth import Principal
 from ..services.reports import list_organizations
 from .deps import COOKIE, client_id, optional_principal, principal, tx
 
+from ..adapters.mobile import configured_keys
+from ..adapters.wire import pack
+from ..services import mobile_gateway
+
 router = APIRouter()
+
+
+@router.get("/health/live", tags=["system"])
+def live():
+    return {"status":"ok"}
+
+
+@router.get("/health/ready", tags=["system"])
+def ready(db: Session = Depends(get_db)):
+    db.execute(text("select 1"))
+    return {"status":"ready"}
 
 
 @router.get("/health", tags=["system"])
@@ -40,7 +57,7 @@ def health(db: Session = Depends(get_db)) -> dict[str, Any]:
         "database": database,
         "inference": "manual" if isinstance(ep, str) else ep.provider,
         "inference_note": ep if isinstance(ep, str) else None,
-        "mesh_codec": "configured" if get_codec() else "unavailable",
+        "mesh_codec": "configured" if configured_keys() or get_codec() else "unavailable",
         "mode": s.app_mode,
     }
 
@@ -131,8 +148,37 @@ def _require_codec():
     return codec
 
 
-@router.post("/mesh/events", tags=["mesh"])
+async def wire_body(request: Request, limit: int) -> bytes:
+    if request.url.scheme != "https":
+        raise AppError(400, "https_required", "The mobile gateway requires HTTPS.")
+    if request.headers.get("content-type", "").split(";")[0].strip() != "application/cbor":
+        raise AppError(415, "unsupported_media", "Expected a CBOR packet.")
+    rate_limiter.check("mesh-global", "all", 1200, 60)
+    rate_limiter.check("mesh-peer", client_id(request), 180, 60)
+    data = bytearray()
+    async for chunk in request.stream():
+        if len(data) + len(chunk) > limit:
+            raise AppError(413, "event_too_large", "Packet exceeds the size bound.")
+        data.extend(chunk)
+    return bytes(data)
+
+
+CBOR = {"application/cbor": {"schema": {"type": "string", "format": "binary"}}}
+WIRE_INPUT = {"requestBody": {"required": True, "content": CBOR}}
+WIRE_OUTPUT = {200: {"description": "Canonical Android v1 CBOR packet", "content": CBOR}}
+
+
+@router.post("/mesh/events", tags=["mesh"], response_class=Response, response_model=None,
+             openapi_extra=WIRE_INPUT, responses={**WIRE_OUTPUT, 425: {"description": "Original CREATE pending"}})
 async def mesh_event(request: Request, db: Session = Depends(get_db)) -> dict[str, Any]:
+    keys = configured_keys()
+    if keys is not None:
+        raw = await wire_body(request, 2048)
+        with tx(db):
+            outcome = mobile_gateway.ingest(db, raw, keys)
+        if outcome is None:
+            raise AppError(425, "source_pending", "Waiting for the original signed request.")
+        return Response(pack(outcome), media_type="application/cbor")
     codec = _require_codec()
     body = await request.body()
     if len(body) > MAX_EVENT_BYTES:
@@ -142,7 +188,7 @@ async def mesh_event(request: Request, db: Session = Depends(get_db)) -> dict[st
     except Exception:
         raise AppError(400, "invalid_event", "Event failed verification.")
     with tx(db):
-        return mesh_svc.ingest_verified_event(db, event, codec)
+        return JSONResponse(jsonable_encoder(mesh_svc.ingest_verified_event(db, event, codec)))
 
 
 class MeshKey(BaseModel):
@@ -155,14 +201,28 @@ class MeshUpdatesIn(BaseModel):
     cursor: int = 0
 
 
-@router.post("/mesh/updates", tags=["mesh"])
-def mesh_updates(data: MeshUpdatesIn, db: Session = Depends(get_db)) -> dict[str, Any]:
+@router.post("/mesh/updates", tags=["mesh"], response_class=Response, response_model=None,
+             openapi_extra=WIRE_INPUT, responses=WIRE_OUTPUT)
+async def mesh_updates(request: Request, db: Session = Depends(get_db)) -> dict[str, Any]:
+    keys = configured_keys()
+    if keys is not None:
+        raw = await wire_body(request, 8192)
+        with tx(db):
+            page = mobile_gateway.updates(db, raw, keys)
+        return Response(pack(page), media_type="application/cbor")
     _require_codec()
-    return mesh_svc.relay_updates(db, [(k.owner_fingerprint, k.request_id) for k in data.incident_keys],
-                                  data.cursor)
+    try:
+        data = MeshUpdatesIn.model_validate(await request.json())
+    except ValueError:
+        raise AppError(422, "invalid", "Invalid update query.") from None
+    return JSONResponse(jsonable_encoder(mesh_svc.relay_updates(
+        db, [(k.owner_fingerprint, k.request_id) for k in data.incident_keys], data.cursor)))
 
 
-@router.get("/mesh/trust-directory", tags=["mesh"])
+@router.get("/mesh/trust-directory", tags=["mesh"], response_class=Response, responses=WIRE_OUTPUT)
 def trust_directory() -> Response:
+    keys = configured_keys()
+    if keys:
+        return Response(keys.public_directory, media_type="application/cbor")
     codec = _require_codec()
     return Response(codec.trust_directory(), media_type="application/cbor")

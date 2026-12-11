@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import uuid
+from datetime import timedelta
 from typing import Any
 
 from sqlalchemy import func, select
@@ -10,7 +11,7 @@ from sqlalchemy.orm import Session
 from ..errors import not_found
 from ..models import (
     ACTIVE_TASK_STATES,
-    Area,
+    Area, Family, Lot, Transfer, Volunteer, Warehouse,
     AuditEvent,
     Delivery,
     Incident,
@@ -24,13 +25,15 @@ from ..models import (
 )
 from .auth import Principal, visible_incident_filter
 from .common import audit, page_bounds
-from .ledger import delivered_by_need, reserved_by_need
+from .ledger import quantities_for
 
 
-def analytics(db: Session, p: Principal) -> dict[str, Any]:
+def analytics(db: Session, p: Principal, hours: int | None = None) -> dict[str, Any]:
     p.require_coordinator()
     vis = visible_incident_filter(p)
-    open_state = Incident.state.notin_(("RESOLVED", "CANCELLED"))
+    now = utcnow()
+    if hours is not None:
+        vis = vis & (Incident.arrived_at >= now - timedelta(hours=hours))
     incidents = db.execute(select(Incident).where(vis)).scalars().all()
     inc_by_id = {i.id: i for i in incidents}
     open_ids = {i.id for i in incidents if i.state not in ("RESOLVED", "CANCELLED")}
@@ -48,8 +51,7 @@ def analytics(db: Session, p: Principal) -> dict[str, Any]:
     needs = db.execute(
         select(Need).where(Need.incident_id.in_(list(inc_by_id) or [uuid.uuid4()]))
     ).scalars().all()
-    delivered = delivered_by_need(db, [n.id for n in needs])
-    reserved = reserved_by_need(db, [n.id for n in needs])
+    quantities = quantities_for(db, list(needs))
     items = {i.id: i for i in db.execute(select(Item)).scalars()}
     areas = {a.id: a for a in db.execute(select(Area)).scalars()}
 
@@ -60,7 +62,7 @@ def analytics(db: Session, p: Principal) -> dict[str, Any]:
     for n in needs:
         if n.review_status in ("rejected", "closed"):
             continue
-        d = delivered.get(n.id, 0)
+        d = quantities[n.id].delivered
         inc = inc_by_id[n.incident_id]
         if n.quantity is not None and 0 < d < n.quantity:
             partially_met += 1
@@ -84,14 +86,14 @@ def analytics(db: Session, p: Principal) -> dict[str, Any]:
             "area_ar": area.name_ar if area else None, "still_needed": 0, "reserved": 0,
             "open_to_allocation": 0, "lines": 0,
         })
-        r = reserved.get(n.id, 0)
+        r = quantities[n.id].reserved_active
         row["still_needed"] += still
         row["reserved"] += min(r, still)
-        row["open_to_allocation"] += max(still - r, 0)
+        row["open_to_allocation"] += quantities[n.id].open_to_allocation or 0
         row["lines"] += 1
 
     delivery_stats = db.execute(
-        select(func.count(Delivery.id), func.coalesce(func.sum(Delivery.quantity), 0))
+        select(func.count(Delivery.id).filter(Delivery.correction_of.is_(None)), func.coalesce(func.sum(Delivery.quantity), 0))
         .join(Need, Need.id == Delivery.need_id)
         .where(Need.incident_id.in_(list(inc_by_id) or [uuid.uuid4()]))
     ).one()
@@ -163,6 +165,7 @@ def approve_organization(db: Session, p: Principal, org_id: uuid.UUID) -> Organi
     if org is None:
         raise not_found("organization")
     org.approved = True
+    org.suspension_reason = None
     org.approved_by = p.user_id
     org.approved_at = utcnow()
     audit(db, p.user_id, "organization.approve", "organization", org.id)
@@ -193,3 +196,52 @@ def approve_membership(db: Session, p: Principal, membership_id: uuid.UUID) -> M
     m.approved_by = p.user_id
     audit(db, p.user_id, "membership.approve", "membership", m.id, role=m.role)
     return m
+
+
+def dashboard(db: Session, p: Principal, hours: int | None):
+    """Incident indicators use the arrival cohort. Resource balances use current operational scope."""
+    report = analytics(db, p, hours)
+    report.pop("delivered_units")  # Older clients use this legacy field. Dashboard totals are unit-specific.
+    now = report["generated_at"]
+    stock = {}
+    batches = db.execute(select(Lot, Item).join(Item, Item.id == Lot.item_id)
+                         .join(Warehouse, Warehouse.id == Lot.warehouse_id)
+                         .where(Warehouse.org_id.in_(p.stock_orgs)).order_by(Item.code, Lot.id))
+    sites = select(Warehouse.id).where(Warehouse.org_id.in_(p.stock_orgs))
+
+    def inventory_row(item):
+        return stock.setdefault(item.id, dict(item=item.name, item_ar=item.name_ar, unit=item.unit,
+                                               available=0, reserved=0, quarantined=0, expired=0,
+                                               expires_soon=0, in_transit=0))
+
+    for lot, item in batches:
+        row = inventory_row(item)
+        if lot.quarantined:
+            row["quarantined"] += lot.on_hand
+        elif lot.expires_at and lot.expires_at <= now:
+            row["expired"] += lot.on_hand
+        else:
+            row["reserved"] += lot.reserved
+            row["available"] += lot.on_hand - lot.reserved
+            if lot.expires_at and lot.expires_at <= now + timedelta(days=7):
+                row["expires_soon"] += lot.on_hand
+    transit = Transfer.dispatched - Transfer.received - Transfer.lost
+    for item, count in db.execute(select(Item, func.sum(transit)).join(Transfer, Transfer.item_id == Item.id)
+                                  .where((Transfer.source_wh.in_(sites) | Transfer.destination_wh.in_(sites)), transit > 0)
+                                  .group_by(Item.id)):
+        inventory_row(item)["in_transit"] += int(count)
+    active = select(func.count(Task.id)).where(Task.assignee_id == Volunteer.id,
+                                                Task.state.in_(ACTIVE_TASK_STATES)).correlate(Volunteer).scalar_subquery()
+    available = db.scalar(select(func.count(Volunteer.id)).join(User, User.id == Volunteer.user_id)
+                          .join(Membership, (Membership.user_id == User.id) & (Membership.org_id == Volunteer.org_id))
+                          .where(User.status == "active", Membership.role == "volunteer", Membership.status == "approved",
+                                 Volunteer.org_id.in_(p.coordinator_orgs), Volunteer.available, (Volunteer.available_from.is_(None) | (Volunteer.available_from <= now)),
+                                 (Volunteer.available_until.is_(None) | (Volunteer.available_until > now)), Volunteer.capacity > active))
+    reached = select(Incident.family_id).join(Need, Need.incident_id == Incident.id).join(
+        Delivery, Delivery.need_id == Need.id).where(Incident.family_id == Family.id).group_by(Incident.family_id, Need.item_id)
+    reached = reached.having(func.sum(Delivery.quantity)>0).correlate(Family).exists()
+    verified = select(func.count(Family.id)).where(Family.org_id.in_(p.coordinator_orgs),
+                                                  Family.merged_into.is_(None), Family.verified_at.is_not(None))
+    return {**report, "arrival_window_hours": hours, "inventory": list(stock.values()),
+            "available_volunteers": available, "verified_households": db.scalar(verified),
+            "unreached_households": db.scalar(verified.where(~reached))}

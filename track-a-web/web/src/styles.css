@@ -1,20 +1,12 @@
+@import './tokens.css';
 /* Bundled styles only: system fonts, no remote assets. Logical properties keep RTL and LTR correct. */
 :root {
-  --bg: #f4f6f5;
   --card: #fff;
-  --ink: #1b2523;
-  --muted: #5d6b67;
-  --line: #d9e0de;
-  --brand: #0f5c4d;
   --brand-ink: #fff;
-  --crit: #a3121a;
-  --high: #b45309;
-  --normal: #2f6f4f;
   --warn-bg: #fff4e0;
   --err-bg: #fde8e8;
   --ok-bg: #e5f5ec;
   --info-bg: #e8f0fb;
-  --radius: 8px;
   font-family: system-ui, 'Segoe UI', Tahoma, 'Noto Sans Arabic', 'Noto Sans', Arial, sans-serif;
   color: var(--ink);
   background: var(--bg);
@@ -51,8 +43,8 @@ main:focus { outline: none; }
 .card { background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); padding: 1rem; margin-bottom: 1rem; }
 .card.inner { margin: 0; }
 .card.narrow { max-width: 720px; margin-inline: auto; }
-.cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 1rem; }
-.cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); gap: 1rem; }
+.cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 320px), 1fr)); gap: 1rem; }
+.cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr)); gap: 1rem; }
 .page-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 0.5rem; margin-bottom: 0.75rem; }
 .page-head h1 { margin: 0; }
 .row { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; }
@@ -153,7 +145,17 @@ a.stat:hover { border-color: var(--brand); }
   main { padding: 0.6rem; }
   table.inbox thead { display: none; }
   table.inbox tr { display: block; border: 1px solid var(--line); border-radius: var(--radius); margin-bottom: 0.6rem; background: var(--card); }
-  table.inbox td { display: flex; gap: 0.5rem; border: 0; padding: 0.3rem 0.6rem; }
-  table.inbox td::before { content: attr(data-label); font-weight: 600; color: var(--muted); min-width: 7rem; flex-shrink: 0; }
+  table.inbox td { display: grid; grid-template-columns: minmax(5rem, 32%) minmax(0, 1fr); gap: 0.25rem 0.5rem; border: 0; padding: 0.3rem 0.6rem; }
+  table.inbox td::before { content: attr(data-label); font-weight: 600; color: var(--muted); grid-column: 1; grid-row: 1; }
+  table.inbox td > * { grid-column: 2; }
   .topbar nav { order: 3; flex-basis: 100%; }
 }
+
+button, .topbar nav a { min-height: var(--touch); }
+.topbar nav a { display: inline-flex; align-items: center; }
+
+body { font-size: var(--type-body); }
+h1 { font-size: var(--type-title); }
+h2 { font-size: var(--type-section); }
+.small { font-size: var(--type-caption); }
+.card { padding: var(--spacing-medium); }

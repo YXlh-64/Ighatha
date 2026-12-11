@@ -11,8 +11,8 @@ android {
         applicationId = "dz.connectedrelief.app"
         minSdk = 26
         targetSdk = 36
-        versionCode = 1
-        versionName = "1.0"
+        versionCode = 2
+        versionName = "1.1"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
     compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }
@@ -45,5 +45,11 @@ dependencies {
 
 tasks.withType<Test>().configureEach {
     systemProperty("robolectric.dependency.repo.url","https://repo.maven.apache.org/maven2")
+    systemProperty("relief.v1Schema", file("schemas/dz.connectedrelief.app.ReliefDb/1.json").absolutePath)
+    systemProperty("relief.golden", rootProject.file("../protocol/fixtures").absolutePath)
+    inputs.property("liveGateway", providers.gradleProperty("reliefLiveTest").orElse(""))
+    providers.gradleProperty("captureEvidence").orNull?.let {
+        systemProperty("relief.evidence", rootProject.file("../../docs/evidence").absolutePath)
+    }
     maxHeapSize = "650m"
 }

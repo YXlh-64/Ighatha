@@ -101,6 +101,7 @@ export interface TaskRow {
 }
 
 export interface ReservationRow {
+  version: number
   id: string
   need_id: string
   lot_id: string
@@ -116,6 +117,7 @@ export interface ReservationRow {
 }
 
 export interface IncidentDetail {
+  fix_at?: string | null
   view: 'coordinator' | 'volunteer'
   id: string
   public_ref: string
@@ -123,6 +125,7 @@ export interface IncidentDetail {
   type: string
   state: string
   original_text?: string
+  reported_condition?: string | null
   reported_severity?: Severity | null
   reviewed_severity?: Severity | null
   needs_review?: boolean
@@ -155,6 +158,7 @@ export interface IncidentDetail {
 }
 
 export interface VolunteerRow {
+  position:{status:string; lat?:number; lon?:number; at?:string}
   id: string
   name: string
   org: string
@@ -170,6 +174,7 @@ export interface VolunteerRow {
 }
 
 export interface LotRow {
+  quarantined: boolean
   id: string
   item_id: string
   item: string
@@ -260,9 +265,14 @@ export interface MyTask {
   }
   needs: NeedRow[]
   reservations: ReservationRow[]
+  custody: {id:string; label:string; unit:string|null; remaining:number; version:number}[]
 }
 
 export interface Analytics {
+  available_volunteers: number
+  verified_households: number
+  unreached_households: number
+  inventory: {item: string; item_ar: string; unit: string; available: number; reserved: number; expired: number; quarantined: number; expires_soon: number; in_transit: number}[]
   generated_at: string
   distinct_incidents: number
   open_incidents: number
@@ -270,7 +280,6 @@ export interface Analytics {
   awaiting_review: number
   partially_met_needs: number
   confirmed_deliveries: number
-  delivered_units: number
   delivered_by_item: { item: string; item_ar: string; unit: string; quantity: number }[]
   outstanding: {
     item_id: string

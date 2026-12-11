@@ -13,7 +13,7 @@ from ..db import get_db
 from ..errors import AppError, conflict, invalid
 from ..models import Family
 from ..schemas import (
-    AssignIn,
+    AssignIn, DashboardSummary,
     CoverageIn,
     DeliveryIn,
     FamilyIn,
@@ -39,7 +39,7 @@ from ..services import people as ppl_svc
 from ..services import planning as plan_svc
 from ..services import reports as rep_svc
 from ..services.auth import Principal, require_incident_coordinator
-from ..services.common import audit
+from ..services.common import audit, idempotent
 from .deps import principal, tx
 
 router = APIRouter()
@@ -102,10 +102,16 @@ def triage(incident_id: uuid.UUID, data: TriageIn, p: Principal = Depends(princi
 
 
 @router.post("/incidents/{incident_id}/assign", tags=["incidents"])
-def assign(incident_id: uuid.UUID, data: AssignIn, p: Principal = Depends(principal), db: Session = Depends(get_db)):
+def assign(incident_id: uuid.UUID, data: AssignIn, p: Principal = Depends(principal), db: Session = Depends(get_db),
+           idempotency_key: str | None = Header(default=None, alias="Idempotency-Key")):
     with tx(db):
-        task = ppl_svc.assign(db, p, incident_id, data)
-        return {"task_id": task.id, "state": task.state, "version": task.version}
+        require_incident_coordinator(db, p, inc_svc.lock_incident(db, incident_id))
+        def apply():
+            task = ppl_svc.assign(db, p, incident_id, data)
+            return {"task_id": str(task.id), "state": task.state, "version": task.version}
+        result, replayed = idempotent(db, scope=f"user:{p.user_id}", operation="incident.assign", key=idempotency_key,
+                                      payload={"id":str(incident_id),**data.model_dump(mode="json")}, run=apply)
+        return {**result, "replayed":replayed}
 
 
 @router.post("/incidents/{incident_id}/reconcile", tags=["incidents"])
@@ -134,7 +140,7 @@ def mesh_alias_action(owner: str, request_id: str, action: str, body: dict[str, 
     inc = inc_svc.resolve_mesh_alias(db, owner, request_id)
     handlers = {
         "triage": lambda: triage(inc.id, TriageIn.model_validate(body), p, db),
-        "assign": lambda: assign(inc.id, AssignIn.model_validate(body), p, db),
+        "assign": lambda: assign(inc.id, AssignIn.model_validate(body), p, db, None),
         "reconcile": lambda: reconcile(inc.id, ReasonIn.model_validate(body), p, db),
         "cancel-confirm": lambda: cancel_confirm(inc.id, ReasonIn.model_validate(body), p, db),
         "resolve": lambda: resolve(inc.id, ResolveIn.model_validate(body), p, db),
@@ -176,7 +182,7 @@ def patch_need(need_id: uuid.UUID, data: NeedPatchIn, p: Principal = Depends(pri
 def list_families(q: str | None = Query(default=None, max_length=40), p: Principal = Depends(principal),
                   db: Session = Depends(get_db)):
     p.require_coordinator()
-    stmt = select(Family).where(Family.org_id.in_(p.coordinator_orgs)).order_by(Family.opaque_ref).limit(50)
+    stmt = select(Family).where(Family.org_id.in_(p.coordinator_orgs), Family.merged_into.is_(None)).order_by(Family.opaque_ref).limit(50)
     if q:
         stmt = stmt.where(Family.opaque_ref.ilike(f"%{q}%"))
     return [{"id": f.id, "opaque_ref": f.opaque_ref, "household_size": f.household_size, "area_id": f.area_id}
@@ -243,9 +249,8 @@ def create_lot(data: LotIn, p: Principal = Depends(principal), db: Session = Dep
 @router.post("/stock/movements", tags=["inventory"])
 def stock_movement(data: StockMovementIn, p: Principal = Depends(principal), db: Session = Depends(get_db),
                    idempotency_key: str | None = Header(default=None, alias="Idempotency-Key")):
-    from ..services.common import idempotent
-
     with tx(db):
+        inv_svc.authorize_stock_movement(db,p,data)
         result, replayed = idempotent(
             db, scope=f"user:{p.user_id}", operation="stock_movement", key=idempotency_key,
             payload=data.model_dump(mode="json"), run=lambda: inv_svc.stock_movement(db, p, data),
@@ -276,7 +281,7 @@ def get_me_volunteer(p: Principal = Depends(principal), db: Session = Depends(ge
     if p.volunteer_id is None:
         raise AppError(403, "forbidden", "volunteer access required")
     v = db.get(Volunteer, p.volunteer_id)
-    return {"id": v.id, "available": v.available, "capacity": v.capacity, "area_id": v.area_id,
+    return {"id": v.id, "available": v.available, "capacity": v.capacity, "area_id": v.area_id, "available_from":v.available_from, "available_until":v.available_until,
             "version": v.version}
 
 
@@ -340,3 +345,9 @@ def plan_approve(plan_id: uuid.UUID, data: PlanApproveIn, p: Principal = Depends
 @router.get("/analytics", tags=["reports"])
 def analytics(p: Principal = Depends(principal), db: Session = Depends(get_db)):
     return rep_svc.analytics(db, p)
+
+
+@router.get("/dashboard/summary", tags=["reports"],response_model=DashboardSummary)
+def dashboard(hours: int | None = Query(default=None, ge=1, le=8760),
+              p: Principal = Depends(principal), db: Session = Depends(get_db)):
+    return rep_svc.dashboard(db, p, hours)

@@ -1,5 +1,6 @@
+import { useState } from 'react'
 import { api } from '../api'
-import { Empty, ErrorBox, Id, Loading, useLoad } from '../components'
+import { Empty, ErrorBox, Field, Id, Loading, useLoad } from '../components'
 import { useI18n } from '../i18n'
 import type { Analytics } from '../types'
 
@@ -23,7 +24,8 @@ function Stat({ label, value, href }: { label: string; value: number; href?: str
 
 export default function Coverage() {
   const { t, lang, fmtTime } = useI18n()
-  const a = useLoad((s) => api.get<Analytics>('/analytics', undefined, s), [], 10000)
+  const [hours, setHours] = useState('')
+  const a = useLoad((s) => api.get<Analytics>('/dashboard/summary', hours ? {hours} : undefined, s), [hours], 10000)
   const ar = lang === 'ar'
   if (!a.data) return a.error ? <ErrorBox error={a.error} onRetry={a.reload} /> : <Loading />
   const d = a.data
@@ -36,6 +38,9 @@ export default function Coverage() {
         </span>
       </header>
       <ErrorBox error={a.error} onRetry={a.reload} />
+      <Field label={t('cov.window')}><select value={hours} onChange={e => setHours(e.target.value)}>
+        <option value="">{t('cov.allTime')}</option><option value="24">{t('cov.day')}</option><option value="168">{t('cov.week')}</option>
+      </select></Field>
       <div className="stats">
         <Stat label={t('cov.incidents')} value={d.distinct_incidents} href="#/inbox" />
         <Stat label={t('cov.open')} value={d.open_incidents} href="#/inbox?state=OPEN" />
@@ -48,6 +53,17 @@ export default function Coverage() {
         <Stat label={t('cov.households')} value={d.linked_households} />
       </div>
 
+      <h2>{t('cov.resourcesNow')}</h2>
+      <div className="stats">
+        <Stat label={t('cov.availableVol')} value={d.available_volunteers} />
+        <Stat label={t('cov.verifiedHH')} value={d.verified_households} />
+        <Stat label={t('cov.unreachedHH')} value={d.unreached_households} />
+      </div>
+      <div className="card table-wrap"><table><caption>{t('cov.stock')}</caption>
+        <thead><tr><th>{t('plan.item')}</th>{(['available','reserved','expired','quarantined','expires_soon','in_transit'] as const).map(k=><th key={k}>{t('cov.'+k)}</th>)}</tr></thead>
+        <tbody>{d.inventory.map(row=><tr key={row.item}><th>{ar ? row.item_ar : row.item} ({row.unit})</th>
+          {(['available','reserved','expired','quarantined','expires_soon','in_transit'] as const).map(k=><td key={k}><Id>{row[k]}</Id></td>)}</tr>)}</tbody>
+      </table>{!d.inventory.length && <Empty/>}</div>
       <div className="cols">
         <div className="card">
           <h2>{t('cov.outstanding')}</h2>

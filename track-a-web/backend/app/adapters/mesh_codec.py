@@ -1,11 +1,4 @@
-"""Boundary to the mobile team's signed CBOR codec and trust material.
-
-The phone transport and wire format belong to the mobile team. This module only defines the
-shape the backend needs *after* verification/decryption, plus the signer interface used for
-receipts. Until the team's codec, signed test vectors and keys are present, `get_codec()`
-returns None, the network routes answer 503 `mesh_codec_unavailable`, and tests/demo feed an
-already-verified fixture directly into `services.mesh.ingest_verified_event`.
-"""
+"""Verified domain inputs used by Android projection and the synthetic fixture adapter."""
 from __future__ import annotations
 
 from dataclasses import dataclass, field
@@ -50,6 +43,12 @@ class VerifiedMeshEvent:
     created_at: datetime
     gateway_id: str | None = None
     snapshot: MeshSnapshot | None = None
+    incident_type: str = "AID"
+    raw: bytes | None = None
+    reply_key: bytes | None = None
+    condition: str | None = None
+    expires_at: datetime | None = None
+    fix_at: datetime | None = None
 
 
 class MeshCodec(Protocol):

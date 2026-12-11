@@ -1,7 +1,6 @@
 package dz.connectedrelief.app
 
 import android.net.ConnectivityManager
-import android.net.NetworkCapabilities
 import dz.connectedrelief.protocol.*
 import java.net.URL
 import javax.net.ssl.HttpsURLConnection
@@ -12,7 +11,7 @@ import kotlinx.coroutines.flow.update
 class Gateway(private val repo: Repository) {
     private var offset = 0
 
-    private class Rejected(val status: Int) : Exception()
+    private class Rejected(val status: Int, val retryAfter: Long?) : Exception()
 
     private fun post(base: String, path: String, data: ByteArray): Fields {
         val connection =
@@ -26,7 +25,7 @@ class Gateway(private val repo: Repository) {
             connection.setRequestProperty("Content-Type", "application/cbor")
             connection.setFixedLengthStreamingMode(data.size)
             connection.outputStream.use { it.write(data) }
-            if (connection.responseCode !in 200..299) throw Rejected(connection.responseCode)
+            if (connection.responseCode !in 200..299) throw Rejected(connection.responseCode, connection.getHeaderField("Retry-After")?.toLongOrNull())
             val bytes = connection.inputStream.use { it.bounded(70000) }
             return Cbor.decode(bytes, 70000)
         } finally {
@@ -41,6 +40,7 @@ class Gateway(private val repo: Repository) {
                 try {
                     val result = post(base, "events", p.raw)
                     result.exact(0, 1, 2, 3)
+                    require(result.num(0) in 0L..1L)
                     require(
                         result.bytes(1, 16).hex() == p.id && result.bytes(2, 32).hex() == p.digest
                     )
@@ -48,19 +48,25 @@ class Gateway(private val repo: Repository) {
                     if (p.kind <= Kind.CANCEL.ordinal) {
                         val e = Event.verify(receipt, repo.trust(), nowSeconds())
                         require(
-                            e.matches(repo.parsed(p)) && repo.trust().bySigner(e.author)?.role == 0
+                            e.kind == Kind.RECEIPT && e.matches(repo.parsed(p)) && repo.trust().bySigner(e.author)?.role == 0
                         )
                         repo.receive(receipt, e.hops)
                         repo.store.uploaded(e.id)
                     }
                     repo.store.uploaded(p.id)
                 } catch (e: Rejected) {
-                    if (e.status == 425) continue
-                    if (e.status !in listOf(400, 409, 422)) throw e
-                    // Exclude this immutable event from HTTP retries; mesh state and source history
-                    // stay intact.
-                    repo.store.uploaded(p.id)
-                    repo.prefs.edit().putBoolean("gatewayRejected", true).apply()
+                    if (e.status in listOf(400, 409, 413, 422)) {
+                        repo.store.rejectUpload(p.id)
+                        repo.prefs.edit().putBoolean("gatewayRejected", true).apply()
+                    } else {
+                        defer(p, e.retryAfter)
+                        if (e.status != 425) throw e
+                    }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    defer(p, null)
+                    throw e
                 }
             }
             val keys = repo.store.subscriptions(nowSeconds(), offset)
@@ -75,7 +81,15 @@ class Gateway(private val repo: Repository) {
                             2 to (repo.store.secret(cursorName + key) ?: ByteArray(0)),
                         )
                     }
-                val result = post(base, "updates", Cbor.encode(mapOf(0 to entries)))
+                val result = try {
+                    post(base, "updates", Cbor.encode(mapOf(0 to entries)))
+                } catch (e: Rejected) {
+                    // Restoring the server or rotating its cursor key can invalidate saved tokens.
+                    if (e.status == 422 && entries.any { (it[2] as ByteArray).isNotEmpty() }) {
+                        for (key in keys) repo.store.removeSecret(cursorName + key)
+                    }
+                    throw e
+                }
                 result.exact(0, 1)
                 val updates = result.items(0)
                 require(updates.size <= 32)
@@ -101,6 +115,12 @@ class Gateway(private val repo: Repository) {
             }
         }
 
+    private suspend fun defer(packet: Packet, retryAfter: Long?) {
+        val ceiling = minOf(300L, 2L shl packet.uploadAttempts.coerceIn(0, 8))
+        val delay = kotlin.random.Random.nextLong(ceiling / 2, ceiling + 1)
+        repo.store.retryUpload(packet.id, nowSeconds() + maxOf(delay, (retryAfter ?: 0).coerceIn(0, 86400)))
+    }
+
     suspend fun loop() {
         val manager = repo.app.getSystemService(ConnectivityManager::class.java)
         val wake =
@@ -116,11 +136,10 @@ class Gateway(private val repo: Repository) {
         try {
             while (currentCoroutineContext().isActive) {
                 val base = repo.prefs.getString("gateway", "").orEmpty()
-                val net = manager.getNetworkCapabilities(manager.activeNetwork)
                 var wait = 5000L
                 if (
                     base.isNotEmpty() &&
-                        net?.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) == true
+                        manager.activeNetwork != null
                 ) {
                     try {
                         sync(base)

@@ -311,7 +311,7 @@ fun RequestForm(
                         " · " +
                         severities()[severity] +
                         " · " +
-                        t("$count people", "$count أشخاص") +
+                        (if (count == "1") t("1 person", "شخص واحد") else t("$count people", "$count أشخاص")) +
                         "\n\n" +
                         t(
                             "Save on this phone for encrypted forwarding to responders.",
@@ -507,7 +507,7 @@ fun RequestDetail(
                         remember(it.id) {
                             repo.vault.open("response/" + it.id, encrypted).toString(Charsets.UTF_8)
                         }
-                    if (text.isNotBlank()) Text(text)
+                    if (text.isNotBlank()) Text(if (it.authority) platformDetail(text) else text)
                 }
             }
         }
@@ -666,4 +666,17 @@ fun RequestDetail(
                 TextButton({ confirm = false }) { Text(t("Keep request", "الاحتفاظ بالطلب")) }
             },
         )
+}
+
+
+@Composable
+private fun platformDetail(value: String): String = when (value) {
+    "CR_STATE/RECEIVED" -> t("Platform received the request", "استلمت المنصة الطلب")
+    "CR_STATE/TRIAGED" -> t("Request reviewed", "تمت مراجعة الطلب")
+    "CR_STATE/ASSIGNED" -> t("Team assigned", "تم تعيين فريق")
+    "CR_STATE/ACCEPTED" -> t("Assignment accepted", "تم قبول المهمة")
+    "CR_STATE/IN_PROGRESS" -> t("Response underway", "التدخل جارٍ")
+    "CR_STATE/RESOLVED" -> t("Case marked resolved", "أُغلقت الحالة بعد التدخل")
+    "CR_STATE/CANCELLED" -> t("Cancellation confirmed", "تأكد الإلغاء")
+    else -> value
 }

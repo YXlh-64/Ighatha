@@ -37,7 +37,7 @@ For Android Studio development, provision the group in step 3 first, open the `m
 | Civilian | Open **Send an SOS** or **Request aid** on a fresh install. No account is required. |
 | Relay volunteer | Open **Network → Enable relay** and grant the requested permissions. Any participating phone can carry encrypted packets. |
 | Field responder | Privately transfer `mobile/.demo/private/responder-1.crkey` to the designated phone. Open **Settings → Field responder → Import credential**, select that file, then choose **Open responder inbox**. Remove the transfer copy after import. |
-| Optional coordination gateway | Run the reference receiver below using the same demo group as the APK. The receiver reads its own gateway credential on the host. |
+| Optional coordination gateway | For the dashboard, start the [native integrated receiver](../track-a-web/README.md#integrated-android-gateway-on-a-private-lan) with the same group as the APK. The standalone reference receiver is also available. |
 
 Provisioning issues one responder credential by default and a signed directory valid for 90 days. For a new group with two responders, use `python tools/provision.py --responders 2` at the provisioning step. The APK packages only the public directory and root public key. Keep the private directory on the organizer’s computer and distribute each responder’s credential only to its assigned phone.
 
@@ -66,7 +66,7 @@ Install the same APK on A (sender), B (relay) and C (responder). Provision C usi
 flowchart LR
     A["Sender · Compose forms and Room"] <-->|"Nearby Connections"| B["Relay · persistent encrypted queue"]
     B <-->|"Later Nearby encounter"| C["Field responder · inbox and signed replies"]
-    B <-->|"Optional HTTPS when reachable"| G["Track B reference gateway · SQLite"]
+    B <-->|"HTTPS when reachable"| G["Coordination platform · PostgreSQL"]
 ```
 
 The Kotlin protocol module signs each revision and encrypts its contents for the demo group’s addressed recipients. Relays exchange packet inventories, prioritize SOS traffic and suppress duplicates. They can see routing metadata such as priority and timing. A relay can delay or drop traffic. Delivery depends on participating phones meeting before expiry. Clearing app data removes the sender’s ownership keys. Offline phones learn about roster changes when they receive an updated build. See the [wire format and trust model](protocol/wire.md).
@@ -81,7 +81,7 @@ python tools/gateway.py --host YOUR_LAN_IP --port 8443 \
   --cert /path/to/fullchain.pem --key /path/to/tls-key.pem
 ```
 
-On a phone with relay enabled, enter the matching HTTPS origin under **Settings → Coordination gateway**. Check **Network** for the last successful sync and the source incident for its signed receipt. The reference receiver handles the Track B CBOR protocol. End-to-end delivery into the Track A dashboard is still pending.
+On a phone with relay enabled, enter the matching HTTPS origin under **Settings → Coordination gateway**. Check **Network** for the last successful sync and the source incident for its signed receipt. The reference receiver stores its own SQLite database. To see the same request in the web dashboard and send signed staff updates, point the phone at the [integrated PostgreSQL gateway](../track-a-web/README.md#integrated-android-gateway-on-a-private-lan).
 
 ## Libraries and tools
 
