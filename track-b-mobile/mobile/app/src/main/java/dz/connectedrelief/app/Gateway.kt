@@ -123,8 +123,7 @@ class Gateway(private val repo: Repository) {
 
     suspend fun loop() {
         val manager = repo.app.getSystemService(ConnectivityManager::class.java)
-        val wake =
-            kotlinx.coroutines.channels.Channel<Unit>(kotlinx.coroutines.channels.Channel.CONFLATED)
+        val wake = repo.gatewayWake
         val callback =
             object : ConnectivityManager.NetworkCallback() {
                 override fun onAvailable(network: android.net.Network) {

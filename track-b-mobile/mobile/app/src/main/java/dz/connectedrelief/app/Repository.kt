@@ -6,9 +6,21 @@ import androidx.room.withTransaction
 import dz.connectedrelief.protocol.*
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.channels.Channel
 
 open class ReliefApp : Application() {
     open val repo by lazy { Repository(this) }
+}
+
+internal fun Repository.relaySpool(): Spool = object : Spool {
+    override suspend fun page(offset: Int) = store.inventory(nowSeconds(), offset).map {
+        Offer(it.id, it.digest, it.priority)
+    }
+    override suspend fun known(id: String) = store.digest(id)
+    override suspend fun load(id: String) =
+        store.offer(id, nowSeconds())?.let { Transfer(it.raw, it.hops, it.digest) }
+    override suspend fun commit(raw: ByteArray, hops: Int) = receive(raw, hops)
+    override suspend fun reported(id: String) = report(id)
 }
 
 data class MeshState(
@@ -29,6 +41,7 @@ class Repository(
     val prefs = app.getSharedPreferences("preferences", 0)
     val mesh = MutableStateFlow(MeshState())
     val changed = MutableStateFlow(0L)
+    internal val gatewayWake = Channel<Unit>(Channel.CONFLATED)
     private val directory: Directory? by lazy {
         initialDirectory
             ?: runCatching {
@@ -160,6 +173,7 @@ class Repository(
                 key
             }
         changed.update { it + 1 }
+        gatewayWake.trySend(Unit)
         return id
     }
 
@@ -256,7 +270,10 @@ class Repository(
                 }
                 true
             }
-        if (inserted) changed.update { it + 1 }
+        if (inserted) {
+            changed.update { it + 1 }
+            if (e.source) gatewayWake.trySend(Unit)
+        }
         return e to inserted
     }
 

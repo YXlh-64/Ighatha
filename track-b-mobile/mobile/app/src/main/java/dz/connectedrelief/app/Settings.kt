@@ -290,6 +290,7 @@ fun SettingsScreen(repo: Repository, openInbox: () -> Unit) {
                         .getOrDefault(false)
             ) {
                 repo.prefs.edit().putString("gateway", url).apply()
+                repo.gatewayWake.trySend(Unit)
                 addressResult = 1
             } else addressResult = 2
         }) {

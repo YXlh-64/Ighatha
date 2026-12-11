@@ -42,7 +42,8 @@ class RelayService : Service() {
     private val now
         get() = SystemClock.elapsedRealtime()
 
-    private val peers = mutableMapOf<String, Link>()
+    private val peers = mutableMapOf<String, Job>()
+    private val inboxes = mutableMapOf<String, Channel<ByteArray>>()
     private val found = mutableMapOf<String, String>()
     private val connecting = mutableMapOf<String, Long>()
     private val retries = mutableMapOf<String, Pair<Int, Long>>()
@@ -56,24 +57,7 @@ class RelayService : Service() {
     private var closed = false
     private var sweep = 0L
 
-    private class Link(val inbox: Channel<ByteArray>, val job: Job)
-
-    private val spool =
-        object : Spool {
-            override suspend fun page(offset: Int) =
-                repo.store.inventory(nowSeconds(), offset).map {
-                    Offer(it.id, it.digest, it.priority)
-                }
-
-            override suspend fun known(id: String) = repo.store.digest(id)
-
-            override suspend fun load(id: String) =
-                repo.store.offer(id, nowSeconds())?.let { Transfer(it.raw, it.hops, it.digest) }
-
-            override suspend fun commit(raw: ByteArray, hops: Int) = repo.receive(raw, hops)
-
-            override suspend fun reported(id: String) = repo.report(id)
-        }
+    private val spool by lazy { repo.relaySpool() }
 
     override fun attachBaseContext(base: Context) = super.attachBaseContext(localizedContext(base))
 
@@ -268,6 +252,8 @@ class RelayService : Service() {
                     return
                 }
                 connecting[id] = now
+                // Payload callbacks can arrive before this side's connection-result callback.
+                inboxes.getOrPut(id) { Channel(32) }
                 client.acceptConnection(id, payloads).addOnFailureListener { backoff(id) }
             }
 
@@ -283,7 +269,7 @@ class RelayService : Service() {
                 }
                 connecting.remove(id)
                 retries.remove(id)
-                val frames = Channel<ByteArray>(32)
+                val frames = inboxes[id] ?: return drop(id)
                 val job =
                     scope.launch(start = CoroutineStart.LAZY) {
                         val exchange =
@@ -313,7 +299,7 @@ class RelayService : Service() {
                             drop(id)
                         }
                     }
-                peers[id] = Link(frames, job)
+                peers[id] = job
                 job.start()
                 repo.mesh.update { it.copy(peers = peers.size) }
             }
@@ -326,29 +312,28 @@ class RelayService : Service() {
     private val payloads =
         object : PayloadCallback() {
             override fun onPayloadReceived(id: String, payload: Payload) {
-                val link = peers[id] ?: return
+                val inbox = inboxes[id] ?: return
                 if (payload.type != Payload.Type.BYTES) {
                     drop(id)
                     return
                 }
                 val b = payload.asBytes()
-                if (b == null || b.size !in 5..4096 || !link.inbox.trySend(b).isSuccess) drop(id)
+                if (b == null || b.size !in 5..4096 || !inbox.trySend(b).isSuccess) drop(id)
             }
 
             override fun onPayloadTransferUpdate(id: String, update: PayloadTransferUpdate) = Unit
         }
 
     private fun release(id: String) {
-        peers.remove(id)?.let {
-            it.job.cancel()
-            it.inbox.close()
-        }
+        peers.remove(id)?.cancel()
+        inboxes.remove(id)?.close()
         connecting.remove(id)
         repo.mesh.update { it.copy(peers = peers.size) }
     }
 
     private fun backoff(id: String) {
         connecting.remove(id)
+        if (id !in peers) inboxes.remove(id)?.close()
         if (id !in found) return
         val count = minOf(5, (retries[id]?.first ?: 0) + 1)
         retries[id] = count to (now + minOf(60000, (1000L shl count) + Random.nextLong(1500)))
@@ -361,7 +346,7 @@ class RelayService : Service() {
     }
 
     private fun stopRadio() {
-        peers.keys.toList().forEach(::release)
+        inboxes.keys.toList().forEach(::release)
         connecting.clear()
         found.clear()
         retries.clear()
