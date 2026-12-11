@@ -10,6 +10,8 @@ import javax.crypto.KeyGenerator
 import javax.net.ssl.HttpsURLConnection
 import javax.net.ssl.SSLContext
 import javax.net.ssl.TrustManagerFactory
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
@@ -106,12 +108,27 @@ class LiveGatewayTest {
                 assertTrue(victim.store.incident(request)!!.confirmed)
                 assertTrue(gateway.store.packet(source.id)!!.uploaded)
 
-                // Two phones: the sender leaves before upload and receives the receipt on re-encounter.
+                // Pause and resume the actual gateway loop in the same app process.
+                // An SOS arriving during the normal 20-second wait must wake it immediately.
+                suspend fun startWorker() = launch { Gateway(gateway).loop() }.also {
+                    withTimeout(10000) {
+                        while (gateway.prefs.getLong("lastSync", 0) == 0L) delay(50)
+                    }
+                }
+                gateway.prefs.edit().remove("lastSync").commit()
+                startWorker().cancelAndJoin()
+                gateway.prefs.edit().remove("lastSync").commit()
+                val worker = startWorker()
                 val second = victim.submit(Incident.SOS, Snapshot(description = "Two-phone return"), null, null)
-                encounter(victim, gateway)
-                assertFalse(victim.store.incident(second)!!.confirmed)
-                sync.sync(gateway.gatewayUrl)
-                assertFalse(victim.store.incident(second)!!.confirmed)
+                try {
+                    encounter(victim, gateway)
+                    val id = victim.store.incident(second)!!.event
+                    withTimeout(10000) {
+                        while (gateway.store.packet(id)?.uploaded != true) delay(50)
+                    }
+                } finally {
+                    worker.cancelAndJoin()
+                }
                 encounter(victim, gateway)
                 assertTrue(victim.store.incident(second)!!.confirmed)
             }

@@ -14,7 +14,7 @@ from sqlalchemy import select
 
 from app.db import transaction
 from app.models import Incident
-from .helpers import triage
+from .helpers import incident, triage
 
 
 @pytest.mark.skipif(
@@ -78,6 +78,14 @@ def test_android_room_multihop_with_restart(api, app, tmp_path, monkeypatch):
                     run.terminate()
                 log.seek(0)
                 assert run.wait(timeout=15) == 0 and reviewed, log.read()[-5000:]
+            coord = api("coord")
+            inbox = coord.get("/incidents?type=SOS")
+            assert inbox.status_code == 200, inbox.text
+            messages = [
+                incident(coord, row["id"])["original_text"]
+                for row in inbox.json()["items"] if row["source"] == "MESH"
+            ]
+            assert messages.count("Two-phone return") == 1
         finally:
             server.should_exit = True
             thread.join(5)

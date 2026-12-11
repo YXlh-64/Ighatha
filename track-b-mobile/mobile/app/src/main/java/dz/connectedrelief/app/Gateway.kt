@@ -155,7 +155,6 @@ class Gateway(private val repo: Repository) {
             }
         } finally {
             if (registered) runCatching { manager.unregisterNetworkCallback(callback) }
-            wake.close()
         }
     }
 }
