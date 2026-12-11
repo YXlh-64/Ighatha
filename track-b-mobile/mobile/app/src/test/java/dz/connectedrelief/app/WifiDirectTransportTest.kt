@@ -7,6 +7,7 @@ import android.content.Context
 import android.content.Intent
 import android.net.wifi.WifiManager
 import android.net.wifi.p2p.WifiP2pDevice
+import android.net.wifi.p2p.WifiP2pConfig
 import android.net.wifi.p2p.WifiP2pInfo
 import android.net.wifi.p2p.WifiP2pManager
 import androidx.test.core.app.ApplicationProvider
@@ -31,6 +32,21 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.Implementation
+import org.robolectric.annotation.Implements
+import org.robolectric.shadow.api.Shadow
+import org.robolectric.shadows.ShadowWifiP2pManager
+
+@Implements(WifiP2pManager::class)
+class RecordingP2pManager : ShadowWifiP2pManager() {
+    val invitations = mutableListOf<String>()
+
+    @Implementation
+    protected fun connect(channel: WifiP2pManager.Channel, config: WifiP2pConfig, listener: WifiP2pManager.ActionListener) {
+        invitations += config.deviceAddress
+        listener.onSuccess()
+    }
+}
 
 @RunWith(RobolectricTestRunner::class)
 class WifiDirectTransportTest {
@@ -112,6 +128,45 @@ class WifiDirectTransportTest {
             transport.handlePeersList(listOf(tv))
             assertEquals(1, transport.discoveredPeers.value.size)
             assertEquals(tv.deviceAddress, transport.discoveredPeers.value.single().id)
+        } finally {
+            transport.stop()
+            scope.cancel()
+        }
+    }
+
+    @Test
+    @Config(sdk = [28], shadows = [RecordingP2pManager::class])
+    fun freshServiceAdvertisementTriggersAutomaticInvitationBeforePeerListCatchesUp() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        @Suppress("DEPRECATION")
+        context.getSystemService(WifiManager::class.java).isWifiEnabled = true
+        val manager = context.getSystemService(Context.WIFI_P2P_SERVICE) as WifiP2pManager
+        val radio = Shadow.extract<RecordingP2pManager>(manager)
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        var now = 100_000L
+        val transport = WifiDirectTransport(context, scope, "0".repeat(32), clock = { now })
+        val peer = device("aa:bb:cc:dd:ee:01", "Sender", WifiP2pDevice.UNAVAILABLE)
+        try {
+            transport.start(object : MeshTransportListener {
+                override fun onPeerConnected(peerId: String) = Unit
+                override fun onPeerDisconnected(peerId: String) = Unit
+                override fun onBytesReceived(peerId: String, bytes: ByteArray) = Unit
+                override fun onStateChanged(active: Boolean, fault: String) = Unit
+            })
+            transport.handlePeersList(listOf(peer))
+            transport.tick()
+            assertTrue(radio.invitations.isEmpty())
+            val instance = "cr-" + "1".repeat(32)
+            transport.handleDnsSdServiceResponse(instance, "_connectedrelief._tcp.local.", peer)
+            transport.handlePeersList(emptyList())
+            now += 91_000L
+            transport.tick()
+            assertTrue(radio.invitations.isEmpty())
+            transport.handleDnsSdServiceResponse(instance, "_connectedrelief._tcp.local.", peer)
+            transport.handlePeersList(emptyList())
+            transport.tick()
+            transport.tick()
+            assertEquals(listOf(peer.deviceAddress), radio.invitations)
         } finally {
             transport.stop()
             scope.cancel()

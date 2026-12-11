@@ -5,6 +5,7 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.location.LocationManager
 import android.net.wifi.WifiManager
 import android.net.wifi.WpsInfo
 import android.net.wifi.p2p.WifiP2pConfig
@@ -18,6 +19,7 @@ import android.net.wifi.p2p.nsd.WifiP2pDnsSdServiceRequest
 import android.os.Build
 import android.os.Looper
 import android.os.SystemClock
+import androidx.core.location.LocationManagerCompat
 import dz.connectedrelief.protocol.Bucket
 import dz.connectedrelief.protocol.hex
 import dz.connectedrelief.protocol.newId
@@ -41,8 +43,8 @@ import kotlinx.coroutines.withContext
 /**
  * Native Android Wi-Fi Direct (Wi-Fi P2P) + TCP socket implementation of [MeshTransport].
  *
- * Uses [WifiP2pManager] DNS-SD service discovery (`_connectedrelief._tcp`) alongside standard
- * `discoverPeers()` / `requestPeers()` to find compatible nearby phones, negotiates Wi-Fi Direct
+ * Uses [WifiP2pManager] DNS-SD service discovery (`_connectedrelief._tcp`) with
+ * peer-list broadcasts to find compatible nearby phones, negotiates Wi-Fi Direct
  * groups without fixing the Group Owner role, and transfers length-framed CBOR protocol frames
  * over TCP sockets.
  */
@@ -65,7 +67,6 @@ class WifiDirectTransport(
         const val MAX_PEERS = 3
         private const val MAX_FOUND_PEERS = 48
         private const val CONNECT_TIMEOUT_MS = 25_000L
-        private const val DISCOVERY_REFRESH_MS = 30_000L
         private const val SERVICE_DISCOVERY_INTERVAL_MS = 15_000L
         private const val RETRY_BACKOFF_MS = 8_000L
         private const val PASSIVE_CONNECT_FALLBACK_MS = 12_000L
@@ -99,9 +100,8 @@ class WifiDirectTransport(
     private var serviceRequestAdded = false
     private var dnsSdListenersSet = false
     private var p2pDiscovering = false
-    private var lastPeerDiscoveryAt = 0L
-    private var lastServiceDiscoveryAt = 0L
-    private var scanRetryAt = 0L
+    private var nextServiceDiscoveryAt = 0L
+    private var discoveryFailed = false
     private var serviceRetryAt = 0L
     private var localServiceRetryAt = 0L
     private var channelRetryAt = 0L
@@ -291,6 +291,8 @@ class WifiDirectTransport(
             }
         }
 
+        // The group address can be reported before its interface is ready to bind.
+        if (groupFormed && isGroupOwner && tcpServer == null) startTcpServerIfNeeded()
         pruneStaleCompatiblePeers(now)
 
         val isConnectedClient = groupFormed && !isGroupOwner && activeLinks.isNotEmpty()
@@ -303,52 +305,29 @@ class WifiDirectTransport(
         if (!discoveryEnabled && p2pDiscovering) {
             runCatching { mgr.stopPeerDiscovery(ch, null) }
             p2pDiscovering = false
-        } else if (canDiscover) {
-            if (
-                (!p2pDiscovering || now - lastPeerDiscoveryAt >= DISCOVERY_REFRESH_MS) &&
-                    now >= scanRetryAt
-            ) {
-                lastPeerDiscoveryAt = now
-                runCatching {
-                    mgr.discoverPeers(
-                        ch,
-                        object : WifiP2pManager.ActionListener {
-                            override fun onSuccess() {
-                                p2pDiscovering = true
-                                emitState()
-                            }
+        } else if (canDiscover && localServiceRegistered && serviceRequestAdded &&
+            now >= nextServiceDiscoveryAt && now >= serviceRetryAt
+        ) {
+            nextServiceDiscoveryAt = now + SERVICE_DISCOVERY_INTERVAL_MS
+            runCatching {
+                mgr.discoverServices(
+                    ch,
+                    object : WifiP2pManager.ActionListener {
+                        override fun onSuccess() {
+                            discoveryFailed = false
+                            p2pDiscovering = true
+                            emitState()
+                        }
 
-                            override fun onFailure(reason: Int) {
-                                p2pDiscovering = false
-                                scanRetryAt = clock() + RETRY_BACKOFF_MS
-                                if (reason == WifiP2pManager.P2P_UNSUPPORTED) {
-                                    listener?.onStateChanged(false, "radio")
-                                }
-                            }
-                        },
-                    )
-                }
-            }
-            if (
-                localServiceRegistered &&
-                    serviceRequestAdded &&
-                    now - lastServiceDiscoveryAt >= SERVICE_DISCOVERY_INTERVAL_MS &&
-                    now >= serviceRetryAt
-            ) {
-                lastServiceDiscoveryAt = now
-                runCatching {
-                    mgr.discoverServices(
-                        ch,
-                        object : WifiP2pManager.ActionListener {
-                            override fun onSuccess() = Unit
-
-                            override fun onFailure(reason: Int) {
-                                serviceRetryAt = clock() + RETRY_BACKOFF_MS
-                            }
-                        },
-                    )
-                }
-            }
+                        override fun onFailure(reason: Int) {
+                            discoveryFailed = true
+                            p2pDiscovering = false
+                            nextServiceDiscoveryAt = clock() + RETRY_BACKOFF_MS
+                            emitState()
+                        }
+                    },
+                )
+            }.onFailure { discoveryFailed = true }
         }
 
         // Initiate Wi-Fi Direct connection to an eligible compatible peer when capacity allows.
@@ -358,8 +337,10 @@ class WifiDirectTransport(
                 (!groupFormed || isGroupOwner)
         ) {
             for ((address, compat) in compatiblePeers.toMap()) {
-                val device = p2pDevices[address] ?: continue
-                if (device.status != WifiP2pDevice.AVAILABLE) continue
+                // A fresh DNS-SD response can precede the peer list or carry UNAVAILABLE
+                // as its default status. It is sufficient evidence to try the advertised peer.
+                val status = p2pDevices[address]?.status
+                if (status == WifiP2pDevice.INVITED || status == WifiP2pDevice.CONNECTED) continue
                 if (address in activeLinks || address == groupOwnerDeviceAddress) continue
                 if ((retries[address]?.second ?: 0L) > now) continue
                 val initiate =
@@ -377,19 +358,20 @@ class WifiDirectTransport(
 
     private fun emitState() {
         if (!started) return
-        val now = clock()
         if (!isRadioAvailable()) {
             listener?.onStateChanged(false, "radio")
             return
         }
         val active = channel != null && localServiceRegistered
-        val healthy =
-            active &&
-                (p2pDiscovering ||
-                    groupFormed ||
-                    !discoveryEnabled ||
-                    (lastPeerDiscoveryAt > 0L && now >= scanRetryAt))
-        listener?.onStateChanged(active, if (healthy) "" else "retry")
+        val fault = when {
+            groupFormed || !discoveryEnabled -> ""
+            discoveryFailed && !LocationManagerCompat.isLocationEnabled(
+                appContext.getSystemService(LocationManager::class.java)
+            ) -> "location"
+            active && p2pDiscovering -> ""
+            else -> "retry"
+        }
+        listener?.onStateChanged(active, fault)
     }
 
     override fun connect(peerId: String) {
@@ -458,16 +440,6 @@ class WifiDirectTransport(
         val vanished = p2pDevices.keys.filter { it !in currentAddresses }
         for (addr in vanished) {
             p2pDevices.remove(addr)
-            retries.remove(addr)
-            if (addr != groupOwnerDeviceAddress && addr !in activeLinks) {
-                compatiblePeers.remove(addr)
-            }
-            if (connectingAddress == addr) {
-                connectingAddress = null
-                p2pManager?.let { mgr ->
-                    channel?.let { ch -> runCatching { mgr.cancelConnect(ch, null) } }
-                }
-            }
         }
         publishPeers()
     }
@@ -566,14 +538,16 @@ class WifiDirectTransport(
         val stale =
             compatiblePeers.entries
                 .filter { (addr, info) ->
-                    addr !in p2pDevices &&
-                        addr !in activeLinks &&
+                    addr !in activeLinks &&
                         addr != groupOwnerDeviceAddress &&
                         now - info.lastSeen > COMPATIBLE_STALE_MS
                 }
                 .map { it.key }
         if (stale.isNotEmpty()) {
-            stale.forEach { compatiblePeers.remove(it) }
+            for (address in stale) {
+                compatiblePeers.remove(address)
+                retries.remove(address)
+            }
             publishPeers()
         }
     }
@@ -763,6 +737,11 @@ class WifiDirectTransport(
             channelRetryAt = now + RETRY_BACKOFF_MS
         } else {
             channel = initialized
+            nextServiceDiscoveryAt = 0L
+            discoveryFailed = false
+            // Connection-change broadcasts are not sticky on Android 10 and later.
+            runCatching { mgr.requestConnectionInfo(initialized) { handleConnectionInfo(it) } }
+            runCatching { mgr.requestGroupInfo(initialized) { handleGroupInfo(it) } }
         }
         return channel
     }
