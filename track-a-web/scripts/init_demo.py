@@ -76,7 +76,8 @@ def main() -> int:
         print("  Optional: open .env in an editor and set AIGRID_API_KEY=... yourself, then run")
         print("  docker compose up -d --force-recreate app")
     print()
-    print("Next: docker compose up --build -> http://localhost:8000")
+    print("Native demo: .venv/bin/python scripts/local_demo.py")
+    print("Compose demo: docker compose up --build")
     return 0
 
 

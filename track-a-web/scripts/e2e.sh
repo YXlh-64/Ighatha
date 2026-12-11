@@ -1,6 +1,6 @@
 #!/usr/bin/env sh
 # Browser test against a disposable stack (project relief-e2e, port 8001, model off).
-# Usage: sh scripts/e2e.sh            (from the repository root; needs Docker and Node)
+# Usage: sh scripts/e2e.sh            (from track-a-web/; needs Docker and Node)
 set -e
 cd "$(dirname "$0")/.."
 export APP_PORT=${APP_PORT:-8001}

@@ -1,9 +1,8 @@
-# Connected Relief: coordination dashboard
+# Track A · Online coordination dashboard
 
 **DevFest Algiers 2026 · web application and backend**
 
-A household can describe several needs in one message, through the web or through the offline
-phone gateway. Coordinators see each request once, decide who responds, reserve available
+A household can describe several needs in one message, through the web. A synthetic gateway fixture demonstrates how offline requests enter the coordination workflow. Coordinators see each request once, decide who responds, reserve available
 supplies, and record what was actually delivered. The dashboard answers **who is still waiting,
 for what, and which team is responsible**. Everything works with the language model switched off.
 
@@ -21,16 +20,59 @@ for what, and which team is responsible**. Everything works with the language mo
 
 ---
 
-## 1. Run it
+## Start without Docker
 
-Requirements: Docker with Compose v2, Python 3 (only for the init script). Node is only needed for frontend development and the browser test.
+Use the **native launcher** on a laptop with Python, Node.js and PostgreSQL already installed. It preserves PostgreSQL row locks, the allocation workflow and Alembic migrations. The challenge gives teams the choice of stack and asks for a reproducible installation. The engineering SRS proposes Compose for deployment. Both launch paths run the same application. [Challenge, pp. 5–6](../docs/2.%20DevFest%20challenge%20-%20Connected%20Relief.pdf) · [Engineering SRS](../docs/Connected_Relief_SRS.md)
 
-```sh
-python scripts/init_demo.py      # creates .env, generates local secrets, prints demo accounts
-docker compose up --build        # PostgreSQL + app; migrations and seed run once
+### First-time setup
+
+Run these commands on Linux or macOS as your regular user, starting at the **Git repository root**. Use Python **3.11 or 3.12** for the pinned wheels, Node.js with npm (the container build uses Node 22), and PostgreSQL server tools. Compose uses PostgreSQL 16. The native workflow was verified with PostgreSQL 18.7, Python 3.11 and Node 26 on Manjaro.
+
+```bash
+cd track-a-web
+python3 --version
+node --version
+npm --version
+postgres --version
+command -v initdb pg_ctl
+
+python3 -m venv .venv
+.venv/bin/python -m pip install --no-cache-dir --only-binary=:all: -r backend/requirements.lock
+(cd web && npm ci --no-audit --no-fund --cache "${TMPDIR:-/tmp}/ighatha-npm-cache" && npm run build)
+.venv/bin/python scripts/init_demo.py
+.venv/bin/python scripts/local_demo.py
 ```
 
-Open **http://localhost:8000**. `init_demo.py` is idempotent: it keeps existing settings and only fills missing secrets.
+Open **http://127.0.0.1:8000**. To check the database, visit **http://127.0.0.1:8000/api/v1/health**. Both `status` and `database` should read `ok`. The interface opens in Arabic. For the English demo, choose **English → Staff sign-in** and use `coord` with the local demo password printed by `init_demo.py`. The role table below lists volunteer and admin logins. For a first exercise, submit a synthetic request through **Request help**, then open the coordinator’s **Inbox** and find that request.
+
+### Stop and restart
+
+Press **Ctrl+C** in the launcher terminal to stop both the web server and its PostgreSQL process. Data persists under `.local-demo/pgdata/`. To restart from `track-a-web/`, run the launcher again.
+
+```bash
+.venv/bin/python scripts/local_demo.py
+```
+
+The launcher listens on `127.0.0.1:8000`, uses a private Unix socket for PostgreSQL, and starts with language-model calls disabled. It creates and seeds the demo database on first launch. Rerun `scripts/init_demo.py` with the project Python to display the same credentials. If the launcher was forcibly killed and reports that its database is still running, check `pg_ctl -D .local-demo/pgdata status`. Once you confirm the original launcher has exited, stop its leftover database with `pg_ctl -D .local-demo/pgdata -m fast -w stop`, then restart.
+
+### Disk use
+
+On the Manjaro verification machine, the Python environment used **316 MiB**, frontend dependencies **104 MiB**, the initial project database **44 MiB** and the built site **244 KiB** (about **464 MiB** total). These measurements exclude already-installed system tools and the temporary npm download cache. Database usage grows with activity. No model download or Playwright browser installation is needed for this demo. You can measure the same directories in your checkout.
+
+```bash
+du -sh .venv web/node_modules web/dist .local-demo
+```
+
+### Optional Docker Compose deployment
+
+With Docker Engine, Compose v2 and Python installed, run these commands from `track-a-web/`.
+
+```bash
+python3 scripts/init_demo.py
+docker compose up --build
+```
+
+Open **http://localhost:8000**. The default Compose profile starts the app and PostgreSQL. Leave the optional model profile disabled to save space. Use `docker system df` to inspect image and build-cache usage. `docker compose down` stops the stack and retains its named database volume. The native demo and Compose use separate databases and both default to web port 8000. Stop one before starting the other.
 
 **Demo accounts** (local only; the password is `DEMO_PASSWORD` in your `.env`, printed by `init_demo.py`):
 
@@ -157,6 +199,8 @@ Constant stages are skipped. A deterministic **nearest-first baseline** (urgency
 
 ## 5. Tests
 
+The native verification on Manjaro built and linted the frontend, served the public form and coordinator inbox in Chromium, and authenticated the coordinator, volunteer and admin roles. The backend suite passed 95 tests against a disposable PostgreSQL cluster. The one test for network isolation runs in the offline Compose profile. Restarting the native launcher reused the seeded database.
+
 | Command | What it runs |
 |---|---|
 | `docker compose run --rm app python -m pytest` | 96 backend tests (one is offline-only and skipped here) against a disposable `relief_test` database (the demo database is untouched), using real HTTP routes, Alembic migrations and PostgreSQL |
@@ -182,7 +226,7 @@ Frontend (from `web/`): `npm ci`, `npm run lint`, `npm run typecheck`, `npm run 
 
 ## 6. Limitations and pending integrations
 
-- **Live phone round trip: pending.** The repository had no mobile codec, signed test vectors or trust keys. `/api/v1/mesh/events`, `/mesh/updates` and `/mesh/trust-directory` return `503 mesh_codec_unavailable` until the team installs an implementation of `adapters.mesh_codec.MeshCodec` (`decode_and_verify`, `sign_receipt`, `sign_status`, `trust_directory`) via `set_codec`. Inputs needed for a live test: the shared CBOR codec, signed test vectors, the server's signing key and recipient key, the versioned trust directory, and the exact response encoding the phones expect (currently JSON with `result`, `event_id`, `event_digest`, `receipt_event_bytes` in base64).
+- **Live phone round trip: pending.** The Android codec and signed test vectors live in the [offline track](../track-b-mobile/protocol/wire.md). The dashboard adapter still needs to invoke a compatible implementation. `/api/v1/mesh/events`, `/mesh/updates` and `/mesh/trust-directory` return `503 mesh_codec_unavailable` until the team installs an implementation of `adapters.mesh_codec.MeshCodec` (`decode_and_verify`, `sign_receipt`, `sign_status`, `trust_directory`) via `set_codec`. Inputs needed for a live test: the shared CBOR codec, signed test vectors, the server's signing key and recipient key, the versioned trust directory, and the exact response encoding the phones expect (currently JSON with `result`, `event_id`, `event_digest`, `receipt_event_bytes` in base64).
 - Live model quality is unmeasured (see above). The local GGUF model is not bundled.
 - Rate limiting and the planner pool are in-process (single app container).
 - Out of scope, as briefed: prediction, GPS tracking, warehouse transfers, QR scanning, recovery portal. Delivery corrections exist in the schema (`correction_of`) but have no UI.

@@ -12,7 +12,9 @@ from fastapi.staticfiles import StaticFiles
 from sqlalchemy.exc import IntegrityError, OperationalError
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
-from .api import admin, coordination, public
+from .api import public
+from .api import admin
+from .api import coordination
 from .config import get_settings
 from .errors import AppError
 

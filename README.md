@@ -1,108 +1,31 @@
 # Ighatha · Connected Relief
 
-**Track B — offline Android relief requests**
+Ighatha helps households request relief and helps associations coordinate who responds and what gets delivered. This repository contains both tracks of the DevFest Algiers Connected Relief challenge. Use synthetic data for demonstrations.
 
-When a mobile network goes down, a person can still use Connected Relief to send an SOS or ask for supplies in English or Arabic. The phone saves the request immediately. A nearby volunteer’s phone can carry an encrypted copy, go out of range, and pass it to a field responder later. A signed receipt can travel back the same way, so the sender can see which version of the request reached a destination.
-
-This is a training app. Use synthetic incidents and landmarks. It does not contact emergency services. The Android app runs independently of the web dashboard. The existing [Track A dashboard guide](README-track-a.md) covers the web project.
-
-## Build and install
-
-1. Clone this repository using **Code → Local** on GitHub and open a terminal in its root. The commands below use Bash on Linux or macOS.
-2. Install Python 3.10 or later and JDK 17 or 21. In Android Studio’s SDK Manager, install **Android SDK Platform 36**, **Build Tools 35.0.0** and **Platform-Tools**. For a terminal build, set `ANDROID_HOME` to your SDK directory and `JAVA_HOME` to the JDK directory. The first build needs internet to download dependencies.
-3. Create the demo group once, then build the debug APK. Reuse this group when rebuilding for the same phones.
-
-   ```bash
-   python3 -m venv .venv
-   source .venv/bin/activate
-   python -m pip install -r tools/requirements.txt
-   test -f mobile/.demo/public/directory.cbor || python tools/provision.py
-   ./mobile/gradlew -p mobile :app:assembleDebug
-   ```
-
-4. The installable file is **`mobile/app/build/outputs/apk/debug/app-debug.apk`**. Transfer that same APK to each Android phone, tap the file and choose **Install**. If prompted, allow the file manager or browser you used to install the APK. With an ADB-connected device, you can instead run the command below from the repository root.
-
-   ```bash
-   adb install -r mobile/app/build/outputs/apk/debug/app-debug.apk
-   ```
-
-5. Open **Connected Relief**. The app supports Android 8.0 (API 26) or later. Phone-to-phone relay also needs Google Play services, Bluetooth and Wi-Fi. Use **Settings → Language** to switch between English and العربية.
-
-For Android Studio development, provision the group in step 3 first, open the `mobile/` directory in Studio, select JDK 17 or 21 for Gradle, then run the **app** configuration. If a terminal build fails with a bare Java version such as `27.0.1.0.3`, check `./mobile/gradlew -p mobile --version` and point `JAVA_HOME` at JDK 17 or 21.
-
-## Demo roles and credentials
-
-| Role | How to try it |
-| --- | --- |
-| Civilian | Open **Send an SOS** or **Request aid** on a fresh install. No account is required. |
-| Relay volunteer | Open **Network → Enable relay** and grant the requested permissions. Any participating phone can carry encrypted packets. |
-| Field responder | Privately transfer `mobile/.demo/private/responder-1.crkey` to the designated phone. Open **Settings → Field responder → Import credential**, select that file, then choose **Open responder inbox**. Remove the transfer copy after import. |
-| Optional coordination gateway | Run the reference receiver below using the same demo group as the APK. The receiver reads its own gateway credential on the host. |
-
-Provisioning issues one responder credential by default and a signed directory valid for 90 days. For a new group with two responders, use `python tools/provision.py --responders 2` at the provisioning step. The APK packages only the public directory and root public key. Keep the private directory on the organizer’s computer and distribute each responder’s credential only to its assigned phone.
-
-## One-phone check
-
-1. Disconnect the phone from the internet. Choose **Send an SOS**, set the count to **1**, and enter **Training tent A** as the nearby landmark. Tap **Review request → Confirm and save**. The request should show **Saved on this phone**.
-2. Close and reopen the app. Open **Requests**, select the incident, then **Update request**. Change the count to **2**, review, and save. Reopen the incident to check the updated count. Choose **Request cancellation** and confirm. The history should show **Cancellation requested**.
-3. With internet still disconnected, enable Bluetooth and Wi-Fi. Choose **Network → Enable relay** and grant the requested permissions. With one phone, expect **Waiting for peers** and **0 connected peers**. Use a fresh request for the delivery drill below.
-
-## Three-phone drill
-
-Install the same APK on A (sender), B (relay) and C (responder). Provision C using the table above. Keep mobile data and internet access off, and local Bluetooth and Wi-Fi on.
-
-| Step | What to do | What to check |
+| Track | What you can try | Start here |
 | --- | --- | --- |
-| 1. A meets B | Leave C’s relay paused. Enable relay on A and B. On A create and confirm a fresh SOS with a synthetic landmark. | A progresses from **Saved on this phone** to **Stored by a relay**. |
-| 2. B carries the request | Pause A’s relay. Close and reopen the app on B, then check **Network**. | B still has the packet in its relay queue. |
-| 3. B meets C | With A still paused, enable relay on B and C. On C open **Settings → Open responder inbox**, select the request, accept it, start the intervention and record a synthetic outcome. | C can read the landmark and record its actions. Allow B and C to exchange the signed updates before separating them. |
-| 4. B returns to A | Pause C and bring B back to A. Re-enable A’s relay and open the incident under **Requests**. | A shows **Destination confirmed** for the request revision and displays the responder’s actions and outcome. |
+| A · Online web platform | Submit a household’s needs, triage them as a coordinator, reserve stock, assign a volunteer and record deliveries. | [Run the dashboard locally](track-a-web/README.md#start-without-docker) |
+| B · Offline Android app | Create an SOS or aid request without internet, carry its encrypted packet between phones and return a signed responder receipt. | [Build and install the Android app](track-b-mobile/README.md#build-and-install) |
 
-**Stored by a relay** means another phone reported saving a copy. **Destination confirmed** means the source verified a signed receipt from an authorized destination for that revision. A field action is provisional. A cancellation reaches other phones on later encounters and cannot recall a copy already read.
+## Track A on a laptop
 
-## Architecture
+The native launcher uses PostgreSQL, FastAPI and the built React interface. It generates a project-local database, applies migrations and serves the dashboard on loopback. The guide includes first-time setup, demo logins, shutdown and an optional Compose deployment. [Track A guide](track-a-web/README.md)
+
+## Track B on phones
+
+Build one APK for the training group. The sender and relay can participate immediately. Import the generated credential on the designated responder phone. Start with the [one-phone check](track-b-mobile/README.md#one-phone-check), then demonstrate a delayed handoff with the [three-phone drill](track-b-mobile/README.md#three-phone-drill).
+
+## How the tracks fit together
 
 ```mermaid
 flowchart LR
-    A["Sender · Compose forms and Room"] <-->|"Nearby Connections"| B["Relay · persistent encrypted queue"]
-    B <-->|"Later Nearby encounter"| C["Field responder · inbox and signed replies"]
-    B <-->|"Optional HTTPS when reachable"| G["Track B reference gateway · SQLite"]
+    S["Android sender"] <-->|"Nearby"| R["Relay phone"]
+    R <-->|"Later encounter"| F["Field responder"]
+    R <-->|"HTTPS"| G["Track B reference receiver"]
+    W["Track A web interface"] <--> A["FastAPI coordination API"]
+    A <--> D[("PostgreSQL")]
 ```
 
-The Kotlin protocol module signs each revision and encrypts its contents for the demo group’s addressed recipients. Relays exchange packet inventories, prioritize SOS traffic and suppress duplicates. They can see routing metadata such as priority and timing. A relay can delay or drop traffic. Delivery depends on participating phones meeting before expiry. Clearing app data removes the sender’s ownership keys. Offline phones learn about roster changes when they receive an updated build. See the [wire format and trust model](protocol/wire.md).
+The mobile reference receiver can verify an encrypted upload and return a signed receipt. The dashboard demonstrates its coordination workflow with web submissions and synthetic gateway fixtures. Live delivery from a phone into the dashboard still requires the Track A mesh codec adapter.
 
-### Optional HTTPS gateway
-
-The three-phone drill works entirely offline. To test a phone handing an incident to a server, use the Track B reference receiver. From the repository root, activate the Python environment and run the command below with your LAN interface address and TLS files. The certificate must match the hostname or IP the phone uses and chain to a CA it trusts. The debug build also trusts a training CA installed on the phone.
-
-```bash
-source .venv/bin/activate
-python tools/gateway.py --host YOUR_LAN_IP --port 8443 \
-  --cert /path/to/fullchain.pem --key /path/to/tls-key.pem
-```
-
-On a phone with relay enabled, enter the matching HTTPS origin under **Settings → Coordination gateway**. Check **Network** for the last successful sync and the source incident for its signed receipt. The reference receiver handles the Track B CBOR protocol. End-to-end delivery into the Track A dashboard is still pending.
-
-## Libraries and tools
-
-| Component | Libraries and tools used |
-| --- | --- |
-| Android app | Kotlin 2.1.21, Jetpack Compose and Material 3 for English and Arabic RTL screens, coroutines for asynchronous work, Room 2.7.2 with KSP for persistent queues, Android Keystore for device-local keys. |
-| Offline transport | Google Play services Nearby Connections 19.3.0 with `P2P_CLUSTER`. A foreground service advertises and discovers peers while relay is enabled. |
-| Wire protocol | Kotlin/JVM, Bouncy Castle 1.84, bounded canonical CBOR, Ed25519 signatures, AES-256-GCM encryption and RFC 9180 HPKE for recipient key wrapping. |
-| Provisioning and reference receiver | Python, cbor2, cryptography and PyCryptodome, plus standard-library HTTPS and SQLite. |
-| Build and verification | Gradle wrapper 8.13, Android Gradle Plugin 8.10.1, Android SDK, ADB, JUnit 4, Robolectric, Compose UI tests and AndroidX Test. OpenAI Codex assisted with Track B implementation, testing and documentation. |
-
-Version pins are in the [Android build](mobile/app/build.gradle.kts), [protocol build](mobile/core/build.gradle.kts), [Gradle plugins](mobile/build.gradle.kts) and [Python requirements](tools/requirements.txt).
-
-## Automated verification
-
-Run from the repository root with the Python environment active. The first command covers the Kotlin protocol, Kotlin/Python HTTPS exchange, Android storage and Compose UI. The second runs the repository tests with Android Keystore on an attached device or running emulator.
-
-```bash
-source .venv/bin/activate
-./mobile/gradlew -p mobile :core:test :core:interopTest :app:testDebugUnitTest
-./mobile/gradlew -p mobile :app:connectedDebugAndroidTest
-```
-
-The host tests include a dropped relay acknowledgment, a restarted relay queue and a signed reply returning through the relay. Physical radio range, power use and the live three-phone drill still need device measurements. See the [verification record](docs/implementation-status.md) and the [project specification](docs/Connected_Relief_SRS.md).
+The organizer’s brief and the team’s implementation SRS are under `docs/`. Each track contains its own source, fixtures, build files and run instructions. [Challenge PDF](docs/2.%20DevFest%20challenge%20-%20Connected%20Relief.pdf) · [Engineering SRS](docs/Connected_Relief_SRS.md)
