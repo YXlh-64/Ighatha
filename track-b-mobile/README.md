@@ -35,7 +35,7 @@ For Android Studio development, provision the group in step 3 first, open the `m
 | Role | How to try it |
 | --- | --- |
 | Civilian | Open **Send an SOS** or **Request aid** on a fresh install. No account is required. |
-| Relay volunteer | Open **Training demo → Enable relay** and grant the requested permissions. Any participating phone can carry encrypted packets. |
+| Relay volunteer | Open **Home → Enable relay** and grant the requested permissions. Any participating phone can carry encrypted packets. |
 | Field responder | Privately transfer `mobile/.demo/private/responder-1.crkey` to the designated phone. Open **Training demo → Import credential**, select that file, then choose **Open responder inbox**. Remove the transfer copy after import. |
 | Optional coordination gateway | For the dashboard, start the [native integrated receiver](../track-a-web/README.md#integrated-android-gateway-on-a-private-lan) with the same group as the APK. The standalone reference receiver is also available. |
 
@@ -45,7 +45,7 @@ Provisioning issues one responder credential by default and a signed directory v
 
 1. Disconnect the phone from the internet. Choose **Send an SOS**, select an emergency priority, then tap **Send SOS → Confirm and save**. The request timeline should show **Saved locally**.
 2. Close and reopen the app. Open **Requests**, select the incident, then **Update request**. Change the count to **2**, review, and save. Reopen the incident to check the updated count. Choose **Request cancellation** and confirm. The history should show **Cancellation requested**.
-3. With internet still disconnected, enable Wi-Fi. Choose **Training demo → Enable relay** and grant the requested permissions. With one phone, expect **Waiting for peers** and **0 connected peers**. Use a fresh request for the delivery drill below.
+3. With internet still disconnected, enable Wi-Fi. Choose **Enable relay** on Home or the saved request and grant the requested permissions. Open **Training demo**. With one phone, expect **Waiting for peers** and **0 connected peers**. Use a fresh request for the delivery drill below.
 
 ## Three-phone drill
 
@@ -62,9 +62,11 @@ Install the same APK on A (sender), B (relay) and C (responder). Provision C usi
 
 ### Two-phone test with the web platform
 
-1. Install the same updated APK on both phones and enable relay on both. On **B**, the phone with internet, save the platform’s current HTTPS address under **Settings → Gateway / Backend address**. A can stay offline throughout. Keep Wi-Fi enabled for the Wi-Fi Direct encounter on both phones.
-2. On **A**, create a synthetic SOS while near B. Wait for **Stored by a relay**. You can now separate the phones. Check for the case in the web inbox while B is online.
+1. Install the same updated APK on both phones. On **Home**, tap **Enable relay** once on each phone and grant the requested permissions. On **B**, the phone with internet, save the platform’s current HTTPS address under **Settings → Gateway / Backend address**. A can stay offline throughout. Keep Wi-Fi enabled for the Wi-Fi Direct encounter on both phones.
+2. Place A and B beside each other and enable Android Location for discovery. On **A**, create a synthetic SOS. Accept the Wi-Fi Direct invitation if Android displays one. Wait for **Stored by a relay**. You can now separate the phones. Sign in to the portal as a coordinator and open **Inbox** while B is online. Look for the SOS with source **Phone gateway**.
 3. Bring B back near A with relay still enabled. Open the original request on A. It changes to **Destination confirmed** when the signed receipt arrives. With notifications enabled, A also gets a request update. The phones may exchange the receipt immediately if they stayed nearby. While A is out of range, a later meeting with a phone carrying the receipt is necessary.
+
+If A stays at **Saved on this phone**, check the peer count under **Training demo** on both phones. Zero peers means they have no active relay connection. If A shows **Stored by a relay**, check B’s internet, saved gateway address and **Last gateway sync**. A fresh SOS stays eligible for forwarding for three hours. A sender beyond direct Wi-Fi range needs a participating phone to come into range and carry the request onward.
 
 ## Architecture
 
