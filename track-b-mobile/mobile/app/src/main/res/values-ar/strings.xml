@@ -3,4 +3,8 @@
     <string name="channel">الترحيل دون إنترنت</string>
     <string name="relaying">نقل الطلبات المشفّرة</string>
     <string name="stop">إيقاف الترحيل</string>
+    <string name="receipt_channel">تحديثات الطلبات</string>
+    <string name="receipt_title">تأكد الاستلام لدى الوجهة</string>
+    <string name="receipt_message">وصل إيصال موقّع. اضغط لعرض طلبك.</string>
+    <string name="platform_received">استلمت منصة التنسيق طلبك.</string>
 </resources>

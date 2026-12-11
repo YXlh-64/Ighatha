@@ -3,4 +3,8 @@
     <string name="channel">Offline relay</string>
     <string name="relaying">Carrying encrypted requests</string>
     <string name="stop">Pause relay</string>
+    <string name="receipt_channel">Request updates</string>
+    <string name="receipt_title">Destination confirmed</string>
+    <string name="receipt_message">A signed receipt arrived. Tap to view your request.</string>
+    <string name="platform_received">The coordination platform received your request.</string>
 </resources>

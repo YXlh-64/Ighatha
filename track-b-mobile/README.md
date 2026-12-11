@@ -60,6 +60,12 @@ Install the same APK on A (sender), B (relay) and C (responder). Provision C usi
 
 **Stored by a relay** means another phone reported saving a copy. **Destination confirmed** means the source verified a signed receipt from an authorized destination for that revision. A field action is provisional. A cancellation reaches other phones on later encounters and cannot recall a copy already read.
 
+### Two-phone test with the web platform
+
+1. Install the same updated APK on both phones and enable relay on both. On **B**, the phone with internet, save the platform’s current HTTPS address under **Settings → Coordination gateway**. A can stay offline throughout. Keep Bluetooth and Wi-Fi enabled for Nearby on both phones.
+2. On **A**, create a synthetic SOS while near B. Wait for **Stored by a relay**. You can now separate the phones. Check for the case in the web inbox while B is online.
+3. Bring B back near A with relay still enabled. Open the original request on A. It changes to **Destination confirmed** when the signed receipt arrives. With notifications enabled, A also gets a request update. The phones may exchange the receipt immediately if they stayed nearby. While A is out of range, a later meeting with a phone carrying the receipt is necessary.
+
 ## Architecture
 
 ```mermaid

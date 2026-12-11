@@ -121,6 +121,14 @@ RELIEF_ANDROID_LOOP=1 track-a-web/.venv/bin/python track-a-web/scripts/test_post
 | T45 | PARTIAL | Browser staff login, teams, household verification, stock history and prior volunteer flow, plus API denial/retry/conflict checks. Exhaustive per-role failure-state walkthrough NOT RUN. |
 | U01 | NOT RUN | Requires an independent participant. No timings, participant observations or radio results have been inferred from automation. |
 
+### Android 1.2 offline receipt follow-up
+
+The phone that carries a new SOS now wakes its HTTPS gateway worker as soon as the local transaction commits. Nearby buffers early frames from accepted connections, and the exchange retains a pending inventory change across its advertisement throttle. The source verifies each return against the exact request revision. It shows a local notification on first confirmation and identifies the platform when its signed confirmation follows a field responder’s. Opening the notification leads to the original request. A peer’s storage acknowledgment alone leaves the request waiting for its destination.
+
+The Android debug build and host suites passed with nine protocol tests and seven app tests. The notification regression covers a storage acknowledgment, an earlier revision, a carrier, the first field receipt, the subsequent platform receipt, and repeated confirmations. The network-enabled test runs separately against FastAPI and disposable PostgreSQL. It uses the production Room spool and HELLO, INVENTORY, WANT, DATA and ACK frames in both directions. In the two-phone scenario only the carrier contacts the backend. The sender remains unconfirmed during separation and changes to confirmed on re-encounter. The three-phone scenario also reopens the intermediate carrier’s database before returning the receipt and checks the signed triage update.
+
+The encounters were simulated. No physical phones were attached for a radio or lock-screen test. The [two-phone walkthrough](../track-b-mobile/README.md#two-phone-test-with-the-web-platform) covers the gateway address, radio settings and expected on-device states.
+
 ### Operational boundaries
 
 - The integration uses manual triage, assignment, stock and transfer operations. Existing optional planning and language-preview code from Track A remains separate. The native launcher runs with inference off.

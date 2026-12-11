@@ -148,6 +148,11 @@ fun NetworkScreen(repo: Repository) {
         }
     Panel {
         section(t("Relay activity", "نشاط الترحيل"))
+        if (repo.prefs.getString("gateway", "").isNullOrBlank())
+            note(t(
+                "No coordination gateway is set on this phone. To upload requests when online, save the platform address in Settings.",
+                "لم تُضبط بوابة التنسيق على هذا الهاتف. لرفع الطلبات عند الاتصال بالإنترنت، احفظ عنوان المنصة في الإعدادات.",
+            ))
         note(t("Packets carried on this phone", "الحزم المحفوظة على الهاتف") + "  ·  " + carried)
         note(t("Packets acknowledged by peers", "حزم أكدت الأجهزة استلامها") + "  ·  " + forwarded)
         val sync = maxOf(mesh.sync, repo.prefs.getLong("lastSync", 0))

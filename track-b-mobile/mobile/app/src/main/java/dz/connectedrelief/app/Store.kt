@@ -127,7 +127,8 @@ interface Store {
 
     @Query("UPDATE incidents SET reported=1 WHERE event=:id") suspend fun reportIncident(id: String)
 
-    @Query("UPDATE incidents SET confirmed=1 WHERE event=:id") suspend fun confirm(id: String)
+    @Query("UPDATE incidents SET confirmed=1 WHERE event=:id AND confirmed=0")
+    suspend fun confirm(id: String): Int
 
     @Query(
         "SELECT * FROM packets WHERE incident=:key AND kind>=3 AND expires>:now ORDER BY created LIMIT 256"
@@ -141,6 +142,9 @@ interface Store {
         "SELECT * FROM responses WHERE target=:target AND signer=:signer ORDER BY sequence DESC LIMIT 1"
     )
     suspend fun latest(target: String, signer: String): ResponseRow?
+
+    @Query("SELECT EXISTS(SELECT 1 FROM responses WHERE target=:target AND authority=1)")
+    suspend fun hasGatewayResponse(target: String): Boolean
 
     @Query("SELECT COUNT(*) FROM packets WHERE local=0") fun carried(): Flow<Int>
 

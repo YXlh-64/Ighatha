@@ -399,6 +399,13 @@ fun RequestDetail(
     Panel {
         section(status(row))
         note(stamp(row.updated))
+        if (row.own && responses.any { it.authority })
+            note(androidx.compose.ui.res.stringResource(R.string.platform_received))
+        if (row.own && row.reported && !row.confirmed && now < row.expires)
+            note(t(
+                "Waiting for the destination’s signed receipt. Keep relay on. A nearby phone can bring the receipt back even while you are offline.",
+                "بانتظار إيصال موقّع من الوجهة. أبقِ الترحيل مفعّلًا ليعيد هاتف قريب الإيصال إليك حتى دون إنترنت.",
+            ))
         if (canceled)
             Text(
                 when {

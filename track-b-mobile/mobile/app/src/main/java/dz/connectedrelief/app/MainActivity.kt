@@ -61,7 +61,7 @@ class MainActivity : ComponentActivity() {
                             error = Brick,
                         )
                 ) {
-                    App(repo)
+                    App(repo, intent.data?.takeIf { it.scheme == "relief-receipt" }?.schemeSpecificPart)
                 }
             }
         }
@@ -81,10 +81,10 @@ class MainActivity : ComponentActivity() {
 }
 
 @Composable
-private fun App(repo: Repository) {
-    var tab by rememberSaveable { mutableStateOf("home") }
-    var page by rememberSaveable { mutableStateOf("") }
-    var selected by rememberSaveable { mutableStateOf("") }
+private fun App(repo: Repository, receiptKey: String?) {
+    var tab by rememberSaveable { mutableStateOf(if (receiptKey == null) "home" else "list") }
+    var page by rememberSaveable { mutableStateOf(if (receiptKey == null) "" else "detail") }
+    var selected by rememberSaveable { mutableStateOf(receiptKey.orEmpty()) }
     var edit by rememberSaveable { mutableStateOf(false) }
     var linked by rememberSaveable { mutableStateOf("") }
     var activePrompt by rememberSaveable { mutableStateOf(false) }

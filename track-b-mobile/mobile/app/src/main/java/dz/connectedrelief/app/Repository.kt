@@ -207,6 +207,7 @@ class Repository(
         val now = nowSeconds()
         val e = Event.verify(raw, trust(), now)
         require(hops in 0..e.hops && now < e.expires)
+        var ownerConfirmed = false
         val inserted =
             db.withTransaction {
                 val duplicate = store.packet(e.id)
@@ -265,7 +266,7 @@ class Repository(
                     if (target != null) {
                         val source = parsed(target)
                         require(e.matches(source))
-                        applyResponse(e, source)
+                        ownerConfirmed = applyResponse(e, source)
                     }
                 }
                 true
@@ -273,6 +274,7 @@ class Repository(
         if (inserted) {
             changed.update { it + 1 }
             if (e.source) gatewayWake.trySend(Unit)
+            if (ownerConfirmed) notifyDestinationConfirmed(app, e.incidentKey, trust().bySigner(e.author)!!.role == 0)
         }
         return e to inserted
     }
@@ -335,10 +337,13 @@ class Repository(
         changed.update { it + 1 }
     }
 
-    private suspend fun applyResponse(e: Event, target: Event) {
+    private suspend fun applyResponse(e: Event, target: Event): Boolean {
         require(e.matches(target))
         val c = e.control!!
         val row = store.incident(target.incidentKey)
+        val authority = trust().bySigner(e.author)!!.role == 0
+        val ownedRevision = row?.own == true && row.event == target.id
+        val firstGatewayAfterField = ownedRevision && row!!.confirmed && authority && !store.hasGatewayResponse(target.id)
         val detail =
             if (row?.own == true && e.header.items(12).isNotEmpty()) {
                 val identity = Identity.read(vault.open("key/" + row.id, row.identity!!))
@@ -358,12 +363,13 @@ class Repository(
                 c.num(3),
                 c.num(2).toInt(),
                 e.created,
-                trust().bySigner(e.author)!!.role == 0,
+                authority,
                 detail,
             )
         )
         store.suppress(target.id)
-        store.confirm(target.id)
+        val firstConfirmation = store.confirm(target.id) == 1
+        return ownedRevision && (firstConfirmation || firstGatewayAfterField)
     }
 
     suspend fun deleteOwnHistory(key: String) =
