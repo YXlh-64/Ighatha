@@ -8,7 +8,7 @@ from pathlib import Path
 import time
 
 from .mesh_codec import MeshNeedLine, MeshSnapshot, VerifiedMeshEvent
-from .wire import WireKeys, check, decode, digest, open_body, snapshot
+from .wire import GROUP_KEY_FILES, WireKeys, check, decode, digest, open_body, snapshot
 from ..errors import AppError
 
 NEEDS = (
@@ -42,7 +42,7 @@ def configured_keys():
     try:
         if path:
             group = Path(path)
-            files = (group / "public/root.pub", group / "public/directory.cbor", group / "private/gateway.crkey")
+            files = tuple(group / name for name in GROUP_KEY_FILES)
             stamp = tuple((s.st_ino, s.st_mtime_ns) for s in (f.stat() for f in files))
             keys = load_keys(files, stamp)
         else:

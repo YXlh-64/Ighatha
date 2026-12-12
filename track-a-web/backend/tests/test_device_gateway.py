@@ -92,6 +92,7 @@ def test_android_room_multihop_with_restart(api, app, tmp_path, monkeypatch):
                 for row in inbox.json()["items"] if row["source"] == "MESH"
             ]
             assert messages.count("Two-phone return") == 1
+            assert messages.count("Online sender without a relay") == 1
         finally:
             server.should_exit = True
             thread.join(5)

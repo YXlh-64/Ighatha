@@ -25,9 +25,19 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.SQLiteMode
 
+class LocalGatewayApp : ReliefApp() {
+    override fun createRepository(): Repository {
+        val group = File(requireNotNull(System.getenv("RELIEF_MESH_GROUP")))
+        val dir = Directory.verify(File(group, "public/root.pub").readBytes(), File(group, "public/directory.cbor").readBytes())
+        val key = KeyGenerator.getInstance("AES").apply { init(256) }.generateKey()
+        return Repository(this, initialDirectory = dir, vault = Vault { key },
+            scheduleUpload = { GatewayUploadJob.schedule(this) })
+    }
+}
+
 /** Three independent Room databases, two interrupted local encounters and the actual HTTPS client. */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [28])
+@Config(sdk = [28], application = LocalGatewayApp::class)
 @SQLiteMode(SQLiteMode.Mode.NATIVE)
 class LiveGatewayTest {
     @Test
@@ -117,6 +127,21 @@ class LiveGatewayTest {
                     .activeNotifications.single { it.tag == second }
                 assertEquals(app.getString(R.string.platform_received),
                     notice.notification.extras.getCharSequence(Notification.EXTRA_TEXT))
+
+                // The normal application entry point must deliver without starting the radio service.
+                val online = (app as LocalGatewayApp).repo
+                assertFalse(online.prefs.getBoolean("relay", false))
+                val direct = online.submit(Incident.SOS, Snapshot(description = "Online sender without a relay"), null, null)
+                withTimeout(15000) {
+                    while (online.store.incident(direct)?.confirmed != true) delay(50)
+                }
+                val directRow = online.store.incident(direct)!!
+                assertFalse(directRow.reported)
+                assertTrue(online.store.hasGatewayResponse(directRow.event))
+                val manager = app.getSystemService(NotificationManager::class.java)
+                withTimeout(5000) {
+                    while (manager.activeNotifications.none { it.tag == direct && it.notification.channelId == DELIVERY_CHANNEL }) delay(50)
+                }
             }
         } finally {
             HttpsURLConnection.setDefaultSSLSocketFactory(original)

@@ -4,12 +4,27 @@ import android.app.Application
 import androidx.room.Room
 import androidx.room.withTransaction
 import dz.connectedrelief.protocol.*
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.channels.Channel
 
 open class ReliefApp : Application() {
-    open val repo by lazy { Repository(this) }
+    private val gatewayScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    protected open fun createRepository() = Repository(this, scheduleUpload = { GatewayUploadJob.schedule(this) })
+
+    open val repo by lazy {
+        createRepository().also {
+            gatewayScope.launch {
+                it.restoreGatewayQueue()
+                if (it.store.hasPendingUploads(nowSeconds())) it.wakeGateway()
+                it.gateway.loop()
+            }
+        }
+    }
 }
 
 internal fun Repository.relaySpool(): Spool = object : Spool {
@@ -35,6 +50,7 @@ class Repository(
     databaseName: String = "relief.db",
     private val initialDirectory: Directory? = null,
     val vault: Vault = Vault(),
+    private val scheduleUpload: () -> Unit = {},
 ) {
     companion object {
         /** Predefined emergency lifetime for SOS requests, independent of aid request lifetime. */
@@ -47,6 +63,30 @@ class Repository(
     val mesh = MutableStateFlow(MeshState())
     val changed = MutableStateFlow(0L)
     internal val gatewayWake = Channel<Unit>(Channel.CONFLATED)
+    internal val gateway = Gateway(this)
+
+    fun wakeGateway() {
+        gatewayWake.trySend(Unit)
+        if (gatewayUrl.isNotEmpty()) {
+            try {
+                scheduleUpload()
+            } catch (e: IllegalStateException) {
+                android.util.Log.w("WabelGateway", "Android could not schedule a background retry", e)
+            }
+        }
+    }
+
+    suspend fun restoreGatewayQueue() {
+        // Older builds permanently rejected HTTP 400 even when the reverse proxy caused it.
+        // Retry live packets once with their original IDs; the gateway deduplicates events.
+        db.withTransaction {
+            val marker = "migration/retry-proxy-rejections"
+            if (store.secret(marker) == null) {
+                store.requeueRejected(nowSeconds())
+                store.secret(Secret(marker, byteArrayOf(1)))
+            }
+        }
+    }
     val gatewayUrl: String
         get() {
             val saved = prefs.getString("gateway", null)
@@ -189,7 +229,7 @@ class Repository(
                 key
             }
         changed.update { it + 1 }
-        gatewayWake.trySend(Unit)
+        wakeGateway()
         return id
     }
 
@@ -289,7 +329,7 @@ class Repository(
             }
         if (inserted) {
             changed.update { it + 1 }
-            if (e.source) gatewayWake.trySend(Unit)
+            if (e.source) wakeGateway()
             if (ownerConfirmed) notifyDestinationConfirmed(app, e.incidentKey, trust().bySigner(e.author)!!.role == 0)
         }
         return e to inserted

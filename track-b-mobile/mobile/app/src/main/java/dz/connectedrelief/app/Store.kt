@@ -192,11 +192,17 @@ interface Store {
     )
     suspend fun uploads(now: Long): List<Packet>
 
+    @Query("SELECT EXISTS(SELECT 1 FROM packets WHERE uploaded=0 AND rejected=0 AND expires>:now)")
+    suspend fun hasPendingUploads(now: Long): Boolean
+
     @Query("UPDATE packets SET uploadAttempts=uploadAttempts+1, nextUpload=:next WHERE id=:id")
     suspend fun retryUpload(id: String, next: Long)
 
     @Query("UPDATE packets SET rejected=1 WHERE id=:id")
     suspend fun rejectUpload(id: String)
+
+    @Query("UPDATE packets SET rejected=0, nextUpload=0, uploadAttempts=0 WHERE rejected=1 AND uploaded=0 AND expires>:now")
+    suspend fun requeueRejected(now: Long)
 
     @Query("UPDATE packets SET uploaded=1 WHERE id=:id") suspend fun uploaded(id: String)
 

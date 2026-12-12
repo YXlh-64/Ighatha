@@ -42,6 +42,12 @@ abstract class RepositoryContract {
             val id = a.submit(Incident.SOS, s, null, null, operation = "first")
             assertEquals(id, a.submit(Incident.SOS, s, null, null, operation = "first"))
             val first = a.store.packet(a.store.incident(id)!!.event)!!
+            a.store.rejectUpload(first.id)
+            a.restoreGatewayQueue()
+            assertTrue(a.store.uploads(now).any { it.id == first.id })
+            a.store.rejectUpload(first.id)
+            a.restoreGatewayQueue()
+            assertTrue(a.store.packet(first.id)!!.rejected)
             b.receive(first.raw, 11)
             assertFalse(b.receive(first.raw, 11).second)
             assertNull(b.store.incident(id)!!.snapshot)

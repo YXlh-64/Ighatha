@@ -116,6 +116,9 @@ def snapshot(message, created):
     return body
 
 
+GROUP_KEY_FILES = ("public/root.pub", "public/directory.cbor", "private/gateway.crkey")
+
+
 class WireKeys:
     def __init__(self, root_public: bytes, signed_directory: bytes, gateway_credential: bytes):
         signed = decode(signed_directory, 4096)

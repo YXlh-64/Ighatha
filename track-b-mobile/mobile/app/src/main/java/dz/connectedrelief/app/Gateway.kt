@@ -6,10 +6,13 @@ import java.net.URL
 import javax.net.ssl.HttpsURLConnection
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 
 /** Optional Part A hand-off. Only signed events and scoped cursors leave the device. */
 class Gateway(private val repo: Repository) {
     private var offset = 0
+    private val syncLock = Mutex()
 
     private class Rejected(val status: Int, val retryAfter: Long?) : Exception()
 
@@ -34,7 +37,11 @@ class Gateway(private val repo: Repository) {
         }
     }
 
-    suspend fun sync(base: String) =
+    suspend fun sync(base: String) = syncLock.withLock {
+        if (base.isNotEmpty() && base == repo.gatewayUrl) syncOnce(base)
+    }
+
+    private suspend fun syncOnce(base: String) =
         withContext(Dispatchers.IO) {
             require(URL(base).protocol == "https")
             for (p in repo.store.uploads(nowSeconds())) {

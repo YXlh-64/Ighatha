@@ -70,11 +70,14 @@ If A stays at **Saved on this phone**, check the peer count under **Settings →
 
 ## Architecture
 
+An online sender can leave **Offline relay** off. Send an SOS with **Online sync** enabled and open its request details. **Destination received** shows the verified receipt from the coordination platform. Allow notifications for a receipt alert even after leaving the request screen.
+
 ```mermaid
 flowchart LR
     A["Sender · Compose forms and Room"] <-->|"Wi-Fi Direct / TCP"| B["Relay · persistent encrypted queue"]
+    A <-->|"Direct HTTPS when online"| G["Coordination platform · PostgreSQL"]
     B <-->|"Later Wi-Fi Direct encounter"| C["Field responder · inbox and signed replies"]
-    B <-->|"HTTPS when reachable"| G["Coordination platform · PostgreSQL"]
+    B <-->|"HTTPS when reachable"| G
 ```
 
 The Kotlin protocol module signs each revision and encrypts its contents for the device group’s addressed recipients. Relays exchange packet inventories, prioritize SOS traffic and suppress duplicates. They can see routing metadata such as priority and timing. A relay can delay or drop traffic. Delivery depends on participating phones meeting before expiry. Clearing app data removes the sender’s ownership keys. Offline phones learn about roster changes when they receive an updated build. See the [wire format and trust model](protocol/wire.md).

@@ -142,7 +142,7 @@ fun SettingsScreen(repo: Repository, openInbox: () -> Unit) {
                     enabled = !enabled
                     repo.prefs.edit().putBoolean("deploymentGatewayEnabled", enabled).apply()
                     savedGateway = repo.gatewayUrl
-                    repo.gatewayWake.trySend(Unit)
+                    repo.wakeGateway()
                 },
                 modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
                 shape = buttonShape,
@@ -162,8 +162,8 @@ fun SettingsScreen(repo: Repository, openInbox: () -> Unit) {
         }
         note(
             t(
-                "Enable relay on Home and save the gateway’s HTTPS address here. This phone will upload queued requests automatically when it has internet.",
-                "فعّل الترحيل من الرئيسية واحفظ عنوان HTTPS للبوابة هنا. يرفع الهاتف الطلبات المحفوظة تلقائياً عند توفر الإنترنت.",
+                "Save the gateway’s HTTPS address here. This phone will send queued requests directly when it has internet.",
+                "احفظ عنوان HTTPS للبوابة هنا. سيرسل الهاتف الطلبات المحفوظة مباشرةً عند توفر الإنترنت.",
             )
         )
         OutlinedTextField(
@@ -186,12 +186,12 @@ fun SettingsScreen(repo: Repository, openInbox: () -> Unit) {
                     val url = base.trim().trimEnd('/')
                     if (url.isEmpty()) {
                         repo.prefs.edit().putString("gateway", "").apply()
-                        repo.gatewayWake.trySend(Unit)
+                        repo.wakeGateway()
                         savedGateway = ""
                         addressResult = 3
                     } else if (isValidHttpsGatewayUrl(url)) {
                         repo.prefs.edit().putString("gateway", url).apply()
-                        repo.gatewayWake.trySend(Unit)
+                        repo.wakeGateway()
                         base = url
                         savedGateway = url
                         addressResult = 1
@@ -210,7 +210,7 @@ fun SettingsScreen(repo: Repository, openInbox: () -> Unit) {
                 OutlinedButton(
                     onClick = {
                         repo.prefs.edit().putString("gateway", "").apply()
-                        repo.gatewayWake.trySend(Unit)
+                        repo.wakeGateway()
                         base = ""
                         savedGateway = ""
                         addressResult = 3

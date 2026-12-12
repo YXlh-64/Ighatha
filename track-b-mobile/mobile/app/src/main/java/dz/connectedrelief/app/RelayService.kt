@@ -161,7 +161,6 @@ class RelayService : Service() {
         }
         if (!started) {
             started = true
-            scope.launch { Gateway(repo).loop() }
             scope.launch {
                 while (isActive) {
                     try {

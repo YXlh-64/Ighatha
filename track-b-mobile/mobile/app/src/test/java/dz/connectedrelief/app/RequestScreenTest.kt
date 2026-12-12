@@ -115,7 +115,7 @@ class RequestScreenTest {
         assertTrue(repo.prefs.getBoolean("relay", false))
         capture("android-saved-en")
         ui.onNodeWithText("Saved locally").assertExists()
-        ui.onNodeWithText("Relayed").assertExists()
+        ui.onNodeWithText("Relayed").assertDoesNotExist()
         ui.onNodeWithText("Destination received").assertExists()
         ui.onNodeWithText("Confirmed").assertExists()
 

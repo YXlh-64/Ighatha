@@ -28,6 +28,7 @@ internal fun notifyDestinationConfirmed(app: Context, key: String, gateway: Bool
         .setContentText(ctx.getString(if (gateway) R.string.platform_received else R.string.receipt_message))
         .setVisibility(Notification.VISIBILITY_SECRET)
         .setContentIntent(PendingIntent.getActivity(ctx, 0, open, PendingIntent.FLAG_IMMUTABLE))
+        .setOnlyAlertOnce(true)
         .setAutoCancel(true)
         .build()
     try {

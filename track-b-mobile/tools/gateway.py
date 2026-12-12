@@ -18,12 +18,12 @@ from provision import DEFAULT, pack
 # Import the same wire implementation used by the coordination platform.
 import sys
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "track-a-web/backend"))
-from app.adapters.wire import WireKeys, check, decode, digest, open_body, size, snapshot
+from app.adapters.wire import GROUP_KEY_FILES, WireKeys, check, decode, digest, open_body, size, snapshot
 
 
 class Gateway(WireKeys):
     def __init__(self, group, db_path):
-        super().__init__(group)
+        super().__init__(*((group / name).read_bytes() for name in GROUP_KEY_FILES))
         self.db = sqlite3.connect(db_path)
         self.db.row_factory = sqlite3.Row
         self.db.executescript("""

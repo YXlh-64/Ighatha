@@ -938,55 +938,17 @@ fun RequestTimeline(
             )
         )
 
-        // 2. Relayed
-        add(
-            when {
-                row.reported ->
-                    TimelineStep(
-                        title = t("Relayed", "تم الترحيل عبر جهاز قريب"),
-                        detail =
-                            t(
-                                "Another device stored an encrypted copy. This does not confirm rescue teams have received it.",
-                                "حفظ جهاز قريب نسخة مشفّرة. هذا لا يؤكد وصول الطلب إلى فرق الإنقاذ.",
-                            ),
-                        timestamp = null,
-                        state = StepStatus.COMPLETED,
-                    )
-                row.confirmed ->
-                    TimelineStep(
-                        title = t("Relayed", "تم الترحيل"),
-                        detail =
-                            t(
-                                "Reached an authorized destination directly.",
-                                "وصل مباشرةً إلى وجهة مخوّلة.",
-                            ),
-                        timestamp = null,
-                        state = StepStatus.COMPLETED,
-                    )
-                expired ->
-                    TimelineStep(
-                        title = t("Relayed", "تم الترحيل"),
-                        detail =
-                            t(
-                                "Expired before another device confirmed storing a copy.",
-                                "انتهت الصلاحية قبل تأكيد حفظ نسخة لدى جهاز قريب.",
-                            ),
-                        timestamp = null,
-                        state = StepStatus.UNAVAILABLE,
-                    )
-                else ->
-                    TimelineStep(
-                        title = t("Relayed", "تم الترحيل"),
-                        detail =
-                            t(
-                                "Waiting for a nearby device to store and carry the encrypted request.",
-                                "بانتظار جهاز قريب لحفظ الطلب المشفّر وحمله.",
-                            ),
-                        timestamp = null,
-                        state = StepStatus.PENDING,
-                    )
-            }
-        )
+        if (row.reported) {
+            add(TimelineStep(
+                title = t("Relayed", "تم الترحيل عبر جهاز قريب"),
+                detail = t(
+                    "Another device stored an encrypted copy. This does not confirm rescue teams have received it.",
+                    "حفظ جهاز قريب نسخة مشفّرة. هذا لا يؤكد وصول الطلب إلى فرق الإنقاذ.",
+                ),
+                timestamp = null,
+                state = StepStatus.COMPLETED,
+            ))
+        }
 
         // 3. Destination received
         add(
@@ -1284,7 +1246,25 @@ fun RequestDetail(
     val canceled = row.kind == Kind.CANCEL.ordinal
     val isSos = row.type == Incident.SOS.ordinal
 
-    if (justSaved) {
+    if (justSaved && android.os.Build.VERSION.SDK_INT >= 33) {
+        val permission = Manifest.permission.POST_NOTIFICATIONS
+        val requestPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+            if (granted) scope.launch {
+                val latest = repo.store.incident(row.id)
+                if (latest != null && latest.confirmed && latest.event == row.event) {
+                    notifyDestinationConfirmed(repo.app, row.id, repo.store.hasGatewayResponse(row.event))
+                }
+            }
+        }
+        LaunchedEffect(row.id) {
+            if (repo.app.checkSelfPermission(permission) != PackageManager.PERMISSION_GRANTED &&
+                !repo.prefs.getBoolean("askedForReceiptNotifications", false)) {
+                repo.prefs.edit().putBoolean("askedForReceiptNotifications", true).apply()
+                requestPermission.launch(permission)
+            }
+        }
+    }
+    if (justSaved && !row.confirmed) {
         Panel(containerColor = PaleGreen.copy(alpha = 0.8f)) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
@@ -1292,9 +1272,12 @@ fun RequestDetail(
             ) {
                 Glyph("check", DeepTeal, 18)
                 Text(
-                    t(
-                        "Saved on this phone. Your encrypted request is ready for offline relay.",
-                        "حُفظ الطلب على هذا الهاتف وهو جاهز للترحيل المشفّر دون إنترنت.",
+                    if (repo.gatewayUrl.isNotEmpty()) t(
+                        "Saved on this phone. Wabel will send it directly when internet is available.",
+                        "حُفظ الطلب على هذا الهاتف. سيرسله وابل مباشرةً عند توفر الإنترنت.",
+                    ) else t(
+                        "Saved on this phone. Online sync is paused. You can use offline relay.",
+                        "حُفظ الطلب على هذا الهاتف. المزامنة عبر الإنترنت متوقفة، ويمكنك استخدام الترحيل دون إنترنت.",
                     ),
                     color = DeepTeal,
                     fontSize = 14.sp,
