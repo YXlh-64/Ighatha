@@ -396,6 +396,12 @@ def test_verified_responder_can_also_donate_and_loses_mission_permission_on_revo
         ).status_code
         == 403
     )
+    assert vol.get("/auth/me").json()["responder_skills"] == []
+    assert not vol.get("/tasks").json()[0]["authorized_response"]
+    assert vol.post(
+        "/tasks/" + task["id"] + "/transition",
+        json={"action": "arrive", "expected_version": task["version"]},
+    ).status_code == 403
     # The independently verified site inspector can accept the medical batch.
     assert store.post(f"/organizations/{oid}/volunteer").json()["status"] == "approved"
     store = api("store.atlas")

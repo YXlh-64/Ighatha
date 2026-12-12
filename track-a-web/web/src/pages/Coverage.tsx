@@ -26,7 +26,8 @@ function Stat({ label, value, href }: { label: string; value: number; href?: str
 export default function Coverage({me}:{me:Me}) {
   const { t, lang, fmtTime } = useI18n()
   const [hours, setHours] = useState('')
-  const a = useLoad((s) => api.get<Analytics>('/dashboard/summary', hours ? {hours} : undefined, s), [hours], 10000)
+  const scope=me.coordinator_orgs.length===1 ? me.coordinator_orgs[0] : ''
+  const a = useLoad((s) => api.get<Analytics>('/dashboard/summary', {hours,org_id:scope}, s), [hours,scope], 10000)
   const ar = lang === 'ar'
   if (!a.data) return a.error ? <ErrorBox error={a.error} onRetry={a.reload} /> : <Loading />
   const d = a.data
@@ -42,7 +43,7 @@ export default function Coverage({me}:{me:Me}) {
       <Field label={t('cov.window')}><select value={hours} onChange={e => setHours(e.target.value)}>
         <option value="">{t('cov.allTime')}</option><option value="24">{t('cov.day')}</option><option value="168">{t('cov.week')}</option>
       </select></Field>
-      <Geography/>
+      <Geography org={scope}/>
       <OperationsReport me={me} hours={hours}/>
       <div className="stats">
         <Stat label={t('cov.incidents')} value={d.distinct_incidents} href="#/inbox" />
@@ -153,13 +154,13 @@ type Operations={sos:number;critical:number;unassigned:number;active_missions:nu
   response_minutes:number|null;delivery_minutes:number|null;pending_transfers:number;stocked_offers:number;received:{item:string;item_ar:string;unit:string;received:number;accepted:number}[]}
 function OperationsReport({me,hours}:{me:Me;hours:string}) {
   const {t,lang}=useI18n()
-  const [org,setOrg]=useState(''),[area,setArea]=useState(''),[category,setCategory]=useState('')
+  const [org,setOrg]=useState(me.coordinator_orgs.length===1?me.coordinator_orgs[0]:''),[area,setArea]=useState(''),[category,setCategory]=useState('')
   const orgs=useLoad(s=>api.get<Org[]>('/organizations',undefined,s),[])
   const areas=useLoad(s=>api.get<Area[]>('/areas',undefined,s),[])
   const report=useLoad(s=>api.get<Operations>('/dashboard/operations',{org_id:org||undefined,area_id:area||undefined,
     category:category||undefined,hours:Number(hours)||undefined},s),[org,area,category,hours],15000)
   return <div className="card"><h2>{t('op.title')}</h2><div className="cols">
-    <Field label={t('admin.orgs')}><select value={org} onChange={e=>setOrg(e.target.value)}><option value="">—</option>{orgs.data?.filter(o=>me.coordinator_orgs.includes(o.id)).map(o=><option key={o.id} value={o.id}>{o.name}</option>)}</select></Field>
+    <Field label={t('admin.orgs')}><select value={org} onChange={e=>setOrg(e.target.value)}>{me.coordinator_orgs.length>1 && <option value="">—</option>}{orgs.data?.filter(o=>me.coordinator_orgs.includes(o.id)).map(o=><option key={o.id} value={o.id}>{o.name}</option>)}</select></Field>
     <Field label={t('req.area')}><select value={area} onChange={e=>setArea(e.target.value)}><option value="">—</option>{areas.data?.map(a=><option key={a.id} value={a.id}>{lang==='ar'?a.name_ar:a.name}</option>)}</select></Field>
     <Field label={t('req.category')}><select value={category} onChange={e=>setCategory(e.target.value)}><option value="">—</option>
       {['water','food','shelter','health','hygiene','clothing','transport','education','livelihood','other'].map(c=><option value={c} key={c}>{t('cat.'+c)}</option>)}</select></Field></div>

@@ -7,7 +7,7 @@ const STATES = ['OPEN', 'RECEIVED', 'TRIAGED', 'ASSIGNED', 'ACCEPTED', 'IN_PROGR
 const VIEWS = ['unassigned_urgent', 'partially_met', 'unknown_quantity']
 const PAGE = 25
 
-export default function Inbox({ params }: { params: URLSearchParams }) {
+export default function Inbox({ params,org }: { params: URLSearchParams; org:string }) {
   const { t, fmtTime } = useI18n()
   const areaName = useAreaName()
   const filters = {
@@ -23,8 +23,8 @@ export default function Inbox({ params }: { params: URLSearchParams }) {
   const set = (patch: Partial<typeof filters>) => navigate('/inbox', { ...filters, offset: '0', ...patch })
   const areas = useLoad((s) => api.get<Area[]>('/areas', undefined, s), [])
   const list = useLoad(
-    (s) => api.get<Page<InboxRow>>('/incidents', { ...filters, limit: PAGE }, s),
-    [params.toString()],
+    (s) => api.get<Page<InboxRow>>('/incidents', { ...filters, org_id:org, limit: PAGE }, s),
+    [params.toString(),org],
     7000,
   )
 
@@ -43,7 +43,9 @@ export default function Inbox({ params }: { params: URLSearchParams }) {
         </div>
       </header>
 
-      <form className="filters" onSubmit={(e) => e.preventDefault()} aria-label="filters">
+      <details className="queue-filters" open={params.toString()?true:undefined}>
+      <summary>{t('map.filters')}</summary>
+      <form className="filters"  onSubmit={(e) => e.preventDefault()} aria-label="filters">
         <Field label={t('inbox.filter.area')}>
           <select value={filters.area_id} onChange={(e) => set({ area_id: e.target.value })}>
             <option value="">{t('inbox.filter.all')}</option>
@@ -90,7 +92,7 @@ export default function Inbox({ params }: { params: URLSearchParams }) {
           <input type="checkbox" checked={filters.needs_review === 'true'} onChange={(e) => set({ needs_review: e.target.checked ? 'true' : '' })} />
           {t('inbox.filter.review')}
         </label>
-      </form>
+      </form></details>
 
       <ErrorBox error={list.error} onRetry={list.reload} />
       {!list.data && list.loading && <Loading />}

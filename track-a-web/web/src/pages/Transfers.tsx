@@ -7,7 +7,7 @@ import type { Item, WarehouseRow } from '../types'
 interface Site {id:string;name:string;managed:boolean}
 interface Transfer {id:string;state:string;source_wh:string;destination_wh:string;item_id:string;requested:number;approved:number;received:number;in_transit:number;version:number}
 
-export default function Transfers() {
+export default function Transfers({org}:{org:string}) {
   const {t, lang, fmtNum}=useI18n()
   const sites=useLoad(s=>api.get<Site[]>('/transfer-sites',undefined,s),[])
   const items=useLoad(s=>api.get<Item[]>('/items',undefined,s),[])
@@ -18,7 +18,9 @@ export default function Transfers() {
   const [selected,setSelected]=useState(''),[reason,setReason]=useState(''),[busy,setBusy]=useState(false)
   const [error,setError]=useState<unknown>()
   const retry=useRef({body:'',key:''})
-  const sel=rows.data?.find(r=>r.id===selected)
+  const localSites=stock.data?.filter(w=>!org||w.org_id===org).map(w=>w.id)??[]
+  const filtered=rows.data?.filter(r=>!org||localSites.includes(r.source_wh)||localSites.includes(r.destination_wh))
+  const sel=filtered?.find(r=>r.id===selected)
   const name=(id:string)=>sites.data?.find(s=>s.id===id)?.name
   const label=(id:string)=>{const i=items.data?.find(i=>i.id===id);return i && (lang==='ar'?i.name_ar:i.name)}
   async function post(path:string,body:object){
@@ -42,8 +44,8 @@ export default function Transfers() {
       <Field label={t('con.product')}><select name="product" required value={sku} onChange={e=>setSku(e.target.value)}><option value="">—</option>{items.data?.map(i=><option key={i.id} value={i.id}>{label(i.id)} ({i.unit})</option>)}</select></Field>
       <Field label={t('req.qty')}><input required type="number" min={1} max={1000000} value={qty} onChange={e=>setQty(e.target.value)}/></Field><button disabled={busy||src===dst}>{t('tr.new')}</button>
     </form><div className="card"><h2>{t('tr.title')}</h2>
-      {!rows.data?<Loading/>:rows.data.length===0?<Empty/>:<ul>{rows.data.map(r=><li key={r.id}><button className="secondary" onClick={()=>{setSelected(r.id);setBatch('');setAmount(String(r.in_transit||r.requested));setReason('')}}>
-        {name(r.source_wh)} → {name(r.destination_wh)} · {label(r.item_id)} · {t('tr.'+r.state)}
+      {!filtered?<Loading/>:filtered.length===0?<Empty/>:<ul>{filtered.map(r=><li key={r.id}><button className="secondary" onClick={()=>{setSelected(r.id);setBatch('');setAmount(String(r.in_transit||r.requested));setReason('')}}>
+        {name(r.source_wh)} {lang==='ar'?'←':'→'} {name(r.destination_wh)} · {label(r.item_id)} · {t('tr.'+r.state)}
       </button></li>)}</ul>}
     </div></div>
     {sel&&<div className="card"><h2>{label(sel.item_id)} · {t('tr.'+sel.state)}</h2>

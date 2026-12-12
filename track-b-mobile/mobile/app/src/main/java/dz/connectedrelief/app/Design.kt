@@ -6,6 +6,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.*
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.graphics.drawscope.*
@@ -15,8 +17,8 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.*
 import dz.connectedrelief.protocol.*
 
-val Amber = Color(0xff8a5a00)
-val SoftPine = Color(0xffe6f0ea)
+val Amber = Warning
+val SoftPine = Mint
 val SoftBrick = Color(0xfffbeae8)
 val SoftAmber = Color(0xfffdf3df)
 val SoftNeutral = Color(0xffedf1ee)
@@ -83,23 +85,52 @@ fun Glyph(name: String, color: Color, dp: Int = 24) {
     }
 }
 
+private val arabicFamily = FontFamily(
+    Font(R.font.noto_arabic_400, FontWeight.Normal),
+    Font(R.font.noto_arabic_700, FontWeight.Bold),
+)
+private val latinFamily = FontFamily(
+    Font(R.font.dm_sans_400, FontWeight.Normal),
+    Font(R.font.dm_sans_700, FontWeight.Bold),
+)
+
+fun wabelTypography(arabic: Boolean): Typography {
+    val family = if (arabic) arabicFamily else latinFamily
+    val base = Typography()
+    return Typography(
+        bodyLarge = base.bodyLarge.copy(fontFamily = family, lineHeight = 27.sp),
+        bodyMedium = base.bodyMedium.copy(fontFamily = family, lineHeight = 23.sp),
+        bodySmall = base.bodySmall.copy(fontFamily = family),
+        labelLarge = base.labelLarge.copy(fontFamily = family),
+        labelMedium = base.labelMedium.copy(fontFamily = family),
+        labelSmall = base.labelSmall.copy(fontFamily = family),
+        titleLarge = base.titleLarge.copy(fontFamily = family),
+    )
+}
+
 @Composable
 fun Brand() {
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(9.dp),
-    ) {
-        Canvas(Modifier.size(32.dp).background(Pine, RoundedCornerShape(9.dp))) {
-            val u = size.width / 32
-            drawLine(Lime, Offset(16 * u, 7 * u), Offset(16 * u, 25 * u), 5 * u)
-            drawLine(Lime, Offset(7 * u, 16 * u), Offset(25 * u, 16 * u), 5 * u)
+    Image(
+        painter = painterResource(R.drawable.wabel),
+        contentDescription = t("Wabel", "وابل"),
+        modifier = Modifier.height(54.dp),
+    )
+}
+
+fun Modifier.wabelPattern(color: Color) = drawBehind {
+    val step = 38.dp.toPx()
+    for (row in 0..(size.height / step).toInt()) {
+        for (column in 0..(size.width / step).toInt()) {
+            val center = Offset((column + 0.25f + (row % 2) * .4f) * step, (row + .5f) * step)
+            rotate(22f, center) {
+                drawRect(
+                    color.copy(alpha = .085f),
+                    center - Offset(6.dp.toPx(), 11.dp.toPx()),
+                    androidx.compose.ui.geometry.Size(12.dp.toPx(), 22.dp.toPx()),
+                    style = Stroke(1.dp.toPx()),
+                )
+            }
         }
-        Text(
-            t("Connected Relief", "إغاثة متصلة"),
-            fontSize = TypeSection,
-            color = Ink,
-            fontWeight = FontWeight.Bold,
-        )
     }
 }
 
@@ -109,21 +140,21 @@ fun SignalArt(modifier: Modifier = Modifier) {
         val u = size.minDimension / 130f
         val c = center
         for (r in listOf(19f, 35f, 51f, 67f, 83f)) drawCircle(
-            Lime.copy(alpha = 0.22f),
+            Peach.copy(alpha = 0.22f),
             r * u,
             c,
             style = Stroke(1.1f * u),
         )
         drawLine(
-            Lime.copy(alpha = .28f),
+            Peach.copy(alpha = .28f),
             Offset(c.x - 65 * u, c.y + 29 * u),
             Offset(c.x + 58 * u, c.y - 26 * u),
             1.2f * u,
         )
-        drawCircle(Lime, 4.5f * u, Offset(c.x + 32 * u, c.y - 14 * u))
-        drawCircle(Lime, 3f * u, Offset(c.x - 47 * u, c.y + 21 * u))
-        drawCircle(Lime.copy(alpha = .25f), 11 * u, c)
-        drawCircle(Lime, 5 * u, c)
+        drawCircle(Peach, 4.5f * u, Offset(c.x + 32 * u, c.y - 14 * u))
+        drawCircle(Peach, 3f * u, Offset(c.x - 47 * u, c.y + 21 * u))
+        drawCircle(Peach.copy(alpha = .25f), 11 * u, c)
+        drawCircle(Peach, 5 * u, c)
     }
 }
 
@@ -187,7 +218,7 @@ fun WideButton(
         Modifier.fillMaxWidth().heightIn(min = 52.dp),
         enabled = enabled,
         shape = RoundedCornerShape(13.dp),
-        colors = ButtonDefaults.buttonColors(containerColor = if (urgent) Brick else Pine),
+        colors = ButtonDefaults.buttonColors(containerColor = if (urgent) Orange else Pine),
     ) {
         Text(title, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center)
     }

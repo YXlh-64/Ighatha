@@ -1,6 +1,6 @@
-# Ighatha · Connected Relief
+# وابل · Wabel
 
-Ighatha helps households request relief and helps associations coordinate who responds and what gets delivered. This repository contains both tracks of the DevFest Algiers Connected Relief challenge. Use synthetic data for demonstrations.
+Wabel helps households request relief and helps associations coordinate who responds and what gets delivered. This repository contains both tracks of the DevFest Algiers Connected Relief challenge. Use synthetic data for demonstrations.
 
 | Track | What you can try | Start here |
 | --- | --- | --- |
@@ -14,6 +14,8 @@ The native launcher uses PostgreSQL, FastAPI and the built React interface. It g
 ## Track B on phones
 
 Build one APK for the training group. The sender and relay can participate immediately. Import the generated credential on the designated responder phone. Start with the [one-phone check](track-b-mobile/README.md#one-phone-check), then demonstrate a delayed handoff with the [three-phone drill](track-b-mobile/README.md#three-phone-drill).
+
+See the [Wabel design notes](design/README.md) for the supplied logos, shared tokens, typography, illustration and map data.
 
 ## How the tracks fit together
 

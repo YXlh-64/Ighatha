@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 import uuid
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import timedelta
 
 from sqlalchemy import or_, select
@@ -18,7 +18,7 @@ from ..models import (
     SessionRow,
     Task,
     User,
-    Volunteer, Warehouse, WarehouseGrant,
+    Volunteer, VolunteerSkill, Warehouse, WarehouseGrant,
     utcnow,
 )
 from ..security import hash_password, new_token, token_hash, verify_password
@@ -37,6 +37,8 @@ class Principal:
     warehouse_ids: set[uuid.UUID] = field(default_factory=set)
     warehouse_orgs: set[uuid.UUID] = field(default_factory=set)
     volunteer_orgs: set[uuid.UUID] = field(default_factory=set)
+    volunteer_org_id: uuid.UUID | None = None
+    responder_skills: set[str] = field(default_factory=set)
     volunteer_profile_id: uuid.UUID | None = None
     volunteer_id: uuid.UUID | None = None
     csrf_token: str = ""
@@ -48,6 +50,15 @@ class Principal:
     def require_coordinator(self, org_id: uuid.UUID | None = None) -> None:
         if not self.coordinator_orgs or (org_id is not None and org_id not in self.coordinator_orgs):
             raise forbidden("coordinator access to this organization is required")
+
+    def coordinator_scope(self, db: Session, org_id: uuid.UUID | None) -> Principal:
+        """Narrow a report to one current membership, including explicit case grants."""
+        self.require_coordinator(org_id)
+        if not org_id:
+            return self
+        sites = set(db.scalars(select(Warehouse.id).where(
+            Warehouse.id.in_(self.warehouse_ids), Warehouse.org_id == org_id)))
+        return replace(self, coordinator_orgs={org_id}, warehouse_ids=sites)
 
     def require_field(self, org_id=None):
         scopes = self.coordinator_orgs | self.field_orgs
@@ -117,10 +128,16 @@ def load_principal(db: Session, user: User, csrf: str = "") -> Principal:
     if vol is not None:
         p.volunteer_status = db.scalar(select(Membership.status).where(
             Membership.org_id == vol.org_id, Membership.user_id == user.id))
+        p.volunteer_org_id = vol.org_id
         if p.volunteer_status in ("pending", "approved"):
             p.volunteer_profile_id = vol.id
         if any(org_id == vol.org_id for org_id, _, _ in rows):
             p.volunteer_id = vol.id
+            if db.scalar(select(Membership.responder_authorized).where(
+                    Membership.user_id == user.id, Membership.org_id == vol.org_id)):
+                p.responder_skills = set(db.scalars(select(VolunteerSkill.skill).where(
+                    VolunteerSkill.volunteer_id == vol.id, VolunteerSkill.verified,
+                    VolunteerSkill.skill.in_(("medical", "first_aid", "rescue")))))
             p.volunteer_orgs.add(vol.org_id)
     return p
 

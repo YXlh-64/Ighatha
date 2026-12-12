@@ -1,8 +1,8 @@
-# Ighatha · Connected Relief
+# وابل · Wabel
 
 **Track B — offline Android relief requests**
 
-When a mobile network goes down, a person can still use Connected Relief to send an SOS or ask for supplies in English or Arabic. The phone saves the request immediately. A nearby volunteer’s phone can carry an encrypted copy, go out of range, and pass it to a field responder later. A signed receipt can travel back the same way, so the sender can see which version of the request reached a destination.
+When a mobile network goes down, a person can still use Wabel to send an SOS or ask for supplies in English or Arabic. The phone saves the request immediately. A nearby volunteer’s phone can carry an encrypted copy, go out of range, and pass it to a field responder later. A signed receipt can travel back the same way, so the sender can see which version of the request reached a destination.
 
 This is a training app. Use synthetic incidents and landmarks. It does not contact emergency services. The Android app runs independently of the web dashboard. The existing [Track A dashboard guide](../track-a-web/README.md) covers the web project.
 
@@ -26,7 +26,7 @@ This is a training app. Use synthetic incidents and landmarks. It does not conta
    adb install -r mobile/app/build/outputs/apk/debug/app-debug.apk
    ```
 
-5. Open **Connected Relief**. The app supports Android 8.0 (API 26) or later. Phone-to-phone relay needs Wi-Fi Direct support and Wi-Fi enabled on both phones. Install the Wi-Fi Direct build on every participant. Use **Settings → Language** to switch between English and العربية.
+5. Open **Wabel**. The app supports Android 8.0 (API 26) or later. Phone-to-phone relay needs Wi-Fi Direct support and Wi-Fi enabled on both phones. Install the Wi-Fi Direct build on every participant. Use **Settings → Language** to switch between English and العربية.
 
 For Android Studio development, provision the group in step 3 first, open the `mobile/` directory in Studio, select JDK 17 or 21 for Gradle, then run the **app** configuration. If a terminal build fails with a bare Java version such as `27.0.1.0.3`, check `./mobile/gradlew -p mobile --version` and point `JAVA_HOME` at JDK 17 or 21.
 

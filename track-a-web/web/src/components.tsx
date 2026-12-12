@@ -122,7 +122,12 @@ export function useLoad<T>(load: (signal: AbortSignal) => Promise<T>, deps: unkn
         setUpdatedAt(new Date())
       }
     } catch (e) {
-      if ((e as Error).name !== 'AbortError' && !c.signal.aborted) setError(e)
+      if ((e as Error).name === 'AbortError' || c.signal.aborted) return
+      if (e instanceof ApiError && [401, 403].includes(e.status)) {
+        setData(null)
+        setUpdatedAt(null)
+      }
+      setError(e)
     } finally {
       if (!c.signal.aborted) setLoading(false)
     }
@@ -168,8 +173,8 @@ export function navigate(path: string, params?: Record<string, string | undefine
 
 export function useAreaName() {
   const { lang } = useI18n()
-  return (a: { name: string; name_ar?: string | null } | null | undefined) =>
-    a ? (lang === 'ar' && a.name_ar ? a.name_ar : a.name) : '—'
+  return useCallback((a: { name: string; name_ar?: string | null } | null | undefined) =>
+    a ? (lang === 'ar' && a.name_ar ? a.name_ar : a.name) : '—', [lang])
 }
 
 export function Field({ label, children, hint }: { label: string; children: ReactNode; hint?: ReactNode }) {

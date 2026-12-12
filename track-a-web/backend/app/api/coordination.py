@@ -57,6 +57,7 @@ def list_incidents(
     type: str | None = Query(default=None, pattern="^(AID|SOS|ASSESSMENT)$"),
     state: str | None = None,
     owner_org_id: uuid.UUID | None = None,
+    org_id: uuid.UUID | None = None,
     min_age_minutes: int | None = Query(default=None, ge=0, le=525600),
     needs_review: bool | None = None,
     view: str | None = None,
@@ -72,7 +73,7 @@ def list_incidents(
         raise invalid("Unknown view", {"view": "unknown"})
     s = get_settings()
     return inc_svc.list_incidents(
-        db, p, area_id=area_id, type_=type, state=state, owner_org_id=owner_org_id,
+        db, p.coordinator_scope(db, org_id), area_id=area_id, type_=type, state=state, owner_org_id=owner_org_id,
         min_age_minutes=min_age_minutes, needs_review=needs_review, view=view, item_id=item_id,
         limit=limit, offset=offset, default_page=s.default_page_size, max_page=s.max_page_size,
     )
@@ -184,10 +185,12 @@ def patch_need(need_id: uuid.UUID, data: NeedPatchIn, p: Principal = Depends(pri
 
 
 @router.get("/families", tags=["needs"])
-def list_families(q: str | None = Query(default=None, max_length=40), p: Principal = Depends(principal),
+def list_families(org_id: uuid.UUID | None = None, q: str | None = Query(default=None, max_length=40), p: Principal = Depends(principal),
                   db: Session = Depends(get_db)):
     p.require_field()
     stmt = select(Family).where(Family.org_id.in_(p.coordinator_orgs | p.field_orgs), Family.merged_into.is_(None)).order_by(Family.opaque_ref).limit(50)
+    if org_id:
+        stmt = stmt.where(Family.org_id == org_id)
     if q:
         stmt = stmt.where(Family.opaque_ref.ilike(f"%{q}%"))
     return [{"id": f.id, "opaque_ref": f.opaque_ref, "org_id": f.org_id, "household_size": f.household_size, "area_id": f.area_id}
@@ -284,12 +287,14 @@ def patch_me(data: VolunteerPatchIn, p: Principal = Depends(principal), db: Sess
 
 @router.get("/volunteers/me", tags=["people"])
 def get_me_volunteer(p: Principal = Depends(principal), db: Session = Depends(get_db)):
-    from ..models import Volunteer
+    from ..models import Volunteer, VolunteerSkill
 
     if p.volunteer_profile_id is None:
         raise AppError(403, "forbidden", "volunteer access required")
     v = db.get(Volunteer, p.volunteer_profile_id)
-    return {"id": v.id, "contact":v.contact, "experience":v.experience, "available": v.available, "capacity": v.capacity, "area_id": v.area_id, "available_from":v.available_from, "available_until":v.available_until,
+    skills = [{"skill": row.skill, "verified": row.verified} for row in
+              db.scalars(select(VolunteerSkill).where(VolunteerSkill.volunteer_id == v.id))]
+    return {"id": v.id, "skills": skills, "contact":v.contact, "experience":v.experience, "available": v.available, "capacity": v.capacity, "area_id": v.area_id, "available_from":v.available_from, "available_until":v.available_until,
             "version": v.version}
 
 
@@ -362,6 +367,6 @@ def analytics(p: Principal = Depends(principal), db: Session = Depends(get_db)):
 
 
 @router.get("/dashboard/summary", tags=["reports"],response_model=DashboardSummary)
-def dashboard(hours: int | None = Query(default=None, ge=1, le=8760),
+def dashboard(org_id: uuid.UUID | None = None, hours: int | None = Query(default=None, ge=1, le=8760),
               p: Principal = Depends(principal), db: Session = Depends(get_db)):
-    return rep_svc.dashboard(db, p, hours)
+    return rep_svc.dashboard(db, p.coordinator_scope(db, org_id), hours)

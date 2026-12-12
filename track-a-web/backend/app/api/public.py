@@ -7,7 +7,7 @@ from fastapi import APIRouter, Depends, Request, Response
 from fastapi.encoders import jsonable_encoder
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
-from sqlalchemy import select, text
+from sqlalchemy import func, select, text
 from sqlalchemy.orm import Session
 
 from ..adapters import llm
@@ -15,7 +15,7 @@ from ..adapters.mesh_codec import MAX_EVENT_BYTES, get_codec
 from ..config import get_settings
 from ..db import get_db
 from ..errors import AppError
-from ..models import Area
+from ..models import Area, Donation, Organization, Task
 from ..schemas import IntakeIn, LoginIn, MeOut, PreviewIn, ReceiptOut, SignupIn
 from ..security import rate_limiter
 from ..services import auth as auth_svc
@@ -67,6 +67,8 @@ def health(db: Session = Depends(get_db)) -> dict[str, Any]:
 
 def _me(p: Principal) -> MeOut:
     return MeOut(user_id=p.user_id, login=p.login, display_name=p.display_name, roles=p.roles(),
+                 warehouse_orgs=sorted(p.warehouse_orgs), warehouse_ids=sorted(p.warehouse_ids),
+                 volunteer_org_id=p.volunteer_org_id, responder_skills=sorted(p.responder_skills),
                  field_orgs=sorted(p.field_orgs, key=str), volunteer_status=p.volunteer_status,
                  coordinator_orgs=sorted(p.coordinator_orgs, key=str), volunteer_id=p.volunteer_id,
                  csrf_token=p.csrf_token)
@@ -106,6 +108,18 @@ def signup(data: SignupIn, request: Request, db: Session = Depends(get_db)) -> d
 
 
 # --------------------------------------------------------------------------- reference data
+
+
+@router.get("/impact", tags=["reference"])
+def impact(db: Session = Depends(get_db)):
+    """Only platform totals. No location, individual data or drill-down filters."""
+    return {
+        "associations": db.scalar(select(func.count(Organization.id)).where(
+            Organization.approved, ~Organization.is_default_intake)),
+        "missions": db.scalar(select(func.count(Task.id)).where(Task.state == "done")),
+        "donations": db.scalar(select(func.count(Donation.id)).where(Donation.status == "STOCKED")),
+        "demo": get_settings().app_mode == "demo",
+    }
 
 
 @router.get("/areas", tags=["reference"])

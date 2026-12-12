@@ -15,7 +15,7 @@ export default function Teams({ me }: { me: Me }) {
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState<unknown>()
   const orgs = useLoad(s => api.get<Org[]>('/organizations', undefined, s), [])
-  const offers = useLoad(s => api.get<{id:string;reference:string}[]>('/handoffs',undefined,s), [], 10000)
+  const offers = useLoad(s => api.get<{id:string;reference:string;target_org:string}[]>('/handoffs',undefined,s), [], 10000)
   const roster = useLoad(s => api.get<Roster>(`/organizations/${org}/roster`, undefined, s), [org])
   async function save(fn: () => Promise<unknown>) {
     setBusy(true)
@@ -26,8 +26,8 @@ export default function Teams({ me }: { me: Me }) {
   return <section className="card narrow"><h1>{t('teams.title')}</h1>
     <ErrorBox error={err || orgs.error || roster.error} onRetry={roster.reload}/>
     <h2>{t('handoff.incoming')}</h2><ErrorBox error={offers.error} onRetry={offers.reload}/>
-    {offers.data?.length===0 && <Empty/>}{offers.data?.map(h=><div className="row" key={h.id}><bdi>{h.reference}</bdi>
-      {(['accept','decline'] as const).map(action=><button disabled={busy} key={action} onClick={()=>void save(async()=>{
+    {offers.data?.length===0 && <Empty/>}{offers.data?.filter(h=>me.coordinator_orgs.includes(h.target_org)).map(h=><div className="row" key={h.id}><bdi>{h.reference}</bdi>
+      {(['accept','decline'] as const).map(action=><button disabled={busy} key={action} onClick={()=>window.confirm(t('space.confirm')) && void save(async()=>{
         await api.post(`/handoffs/${h.id}/${action}`); offers.reload()
       })}>{t('tasks.'+action)}</button>)}</div>)}
     <Field label={t('admin.orgs')}><select value={org} onChange={e => {setOrg(e.target.value); setTeam('');setInvitation('')}}>
@@ -48,7 +48,7 @@ export default function Teams({ me }: { me: Me }) {
       <h2>{t('teams.roster')}</h2>
       {!roster.data.members.length && <Empty/>}
       <ul>{roster.data.members.map(m=><li key={m.id} className="row spread"><bdi>{m.name}</bdi>
-        {m.status==='pending' && m.role==='volunteer' && <button disabled={busy} onClick={()=>void save(()=>api.post(`/organizations/${org}/members/${m.id}/approve`))}>{t('admin.approve')}</button>}
+        {m.status==='pending' && m.role==='volunteer' && <button disabled={busy} onClick={()=>window.confirm(t('perm.confirm')) && void save(()=>api.post(`/organizations/${org}/members/${m.id}/approve`))}>{t('admin.approve')}</button>}
         {m.status==='pending' && m.role==='volunteer' && <button disabled={busy} onClick={()=>void save(async()=>{
           const r=await api.post<{token:string}>(`/organizations/${org}/members/${m.id}/invite`);setInvitation(r.token)
         })}>{t('join.invite')}</button>}

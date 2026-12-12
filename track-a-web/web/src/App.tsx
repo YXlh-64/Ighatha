@@ -1,9 +1,9 @@
-import { useEffect, useState } from 'react'
+import { lazy, Suspense, useEffect, useState } from 'react'
 import { api, ApiError, setCsrf } from './api'
-import { Loading, Field, ErrorBox, navigate, useHashRoute } from './components'
+import { Loading, Field, useLoad, ErrorBox, navigate, useHashRoute } from './components'
 import { useI18n } from './i18n'
 import Notifications from './pages/Notifications'
-import Contributions from './pages/Contributions'
+import Contributions, { AssociationApplication } from './pages/Contributions'
 import Households from './pages/Households'
 import Warehouse from './pages/Warehouse'
 import Transfers from './pages/Transfers'
@@ -16,140 +16,433 @@ import Login from './pages/Login'
 import MyTasks from './pages/MyTasks'
 import RequestHelp from './pages/RequestHelp'
 import Resources from './pages/Resources'
-import type { Me } from './types'
+import type { Me, Org } from './types'
 
-function homeFor(me: Me | null): string {
-  if (!me) return '/request'
-  if (me.roles.includes('coordinator')) return '/inbox'
-  if (me.roles.includes('field_member')) return '/families'
-  if (me.roles.includes('volunteer')) return '/tasks'
-  if (me.roles.includes('warehouse_manager')) return '/warehouse'
-  if (me.roles.includes('admin')) return '/admin'
-  return '/contributions'
+function PendingMembership({ onApproved }: { onApproved: (m: Me) => void }) {
+  const { t } = useI18n()
+  const [token, setToken] = useState(''),
+    [busy, setBusy] = useState(false),
+    [error, setError] = useState<unknown>()
+  return (
+    <div className="card narrow">
+      <p>{t('join.pending')}</p>
+      <form
+        onSubmit={async (e) => {
+          e.preventDefault()
+          setBusy(true)
+          setError(null)
+          try {
+            await api.post('/invitations/accept', { token: token.trim() })
+            onApproved(await api.get<Me>('/auth/me'))
+          } catch (err) {
+            setError(err)
+          } finally {
+            setBusy(false)
+          }
+        }}
+      >
+        <Field label={t('join.token')}>
+          <input dir="ltr" value={token} onChange={(e) => setToken(e.target.value)} required />
+        </Field>
+        <button disabled={busy}>{t('join.accept')}</button>
+      </form>
+      <ErrorBox error={error} />
+    </div>
+  )
 }
 
-function PendingMembership({onApproved}:{onApproved:(m:Me)=>void}) {
-  const {t}=useI18n()
-  const [token,setToken]=useState(''),[busy,setBusy]=useState(false),[error,setError]=useState<unknown>()
-  return <div className="card narrow"><p>{t('join.pending')}</p><form onSubmit={async e=>{
-    e.preventDefault();setBusy(true);setError(null)
-    try {await api.post('/invitations/accept',{token:token.trim()});onApproved(await api.get<Me>('/auth/me'))}
-    catch(err) {setError(err)} finally {setBusy(false)}
-  }}><Field label={t('join.token')}><input dir="ltr" value={token} onChange={e=>setToken(e.target.value)} required/></Field>
-    <button disabled={busy}>{t('join.accept')}</button></form><ErrorBox error={error}/></div>
+import { Bell, Building2, LogOut, Menu, X } from 'lucide-react'
+import { Footer, Home, Language, Logo, PublicHeader } from './pages/Public'
+
+const Operations = lazy(() => import('./pages/Operations'))
+
+const spaces = {
+  coordinator: [
+    '/operations',
+    '/inbox',
+    '/resources',
+    '/families',
+    '/teams',
+    '/contributions',
+    '/warehouse',
+    '/coverage',
+  ],
+  responder: ['/emergency'],
+  field: ['/field', '/families'],
+  warehouse: ['/warehouse', '/transfers', '/contributions'],
+  admin: ['/admin'],
+  personal: ['/personal', '/tasks', '/association'],
+}
+type Space = keyof typeof spaces
+
+const labels: Record<string, string> = {
+  '/operations': 'space.map',
+  '/inbox': 'nav.inbox',
+  '/resources': 'nav.resources',
+  '/families': 'family.title',
+  '/teams': 'teams.title',
+  '/contributions': 'con.title',
+  '/warehouse': 'stock.manage',
+  '/coverage': 'nav.coverage',
+  '/emergency': 'space.interventions',
+  '/tasks': 'nav.tasks',
+  '/field': 'space.fieldTasks',
+  '/transfers': 'tr.title',
+  '/admin': 'nav.admin',
+  '/personal': 'space.personal',
+  '/association': 'org.register',
+}
+
+function workspaces(me: Me): Space[] {
+  const available: Space[] = []
+  if (me.coordinator_orgs.length) available.push('coordinator')
+  if (me.responder_skills.length) available.push('responder')
+  if (me.field_orgs.length) available.push('field')
+  if (me.warehouse_ids.length) available.push('warehouse')
+  if (me.roles.includes('admin')) available.push('admin')
+  available.push('personal')
+  return available
+}
+
+function paths(me: Me, space: Space) {
+  const routes = spaces[space].filter(
+    (p) => p !== '/tasks' || me.volunteer_id || me.volunteer_status === 'pending',
+  )
+  if (space === 'coordinator' && me.warehouse_ids.length) routes.push('/transfers')
+  return routes
+}
+
+function Workspace({
+  me,
+  path,
+  params,
+  onUpdate,
+  logout,
+}: {
+  me: Me
+  path: string
+  params: URLSearchParams
+  onUpdate: (m: Me) => void
+  logout: () => void
+}) {
+  const { t } = useI18n()
+  const options = workspaces(me)
+  const [chosen, setChosen] = useState<Space>(() => sessionStorage.getItem('space') as Space)
+  const [association, setAssociation] = useState(() => sessionStorage.getItem('association') ?? '')
+  const [menu, setMenu] = useState(false)
+  const orgs = useLoad((s) => api.get<Org[]>('/organizations', undefined, s), [])
+  const current = options.includes(chosen) ? chosen : options[0]
+  const match = options.find((k) => paths(me, k).includes(path))
+  const incident = path.startsWith('/incidents/')
+  const space =
+    incident && me.coordinator_orgs.length
+      ? 'coordinator'
+      : paths(me, current).includes(path)
+        ? current
+        : (match ?? current)
+  const scopes =
+    space === 'coordinator'
+      ? me.coordinator_orgs
+      : space === 'field'
+        ? me.field_orgs
+        : space === 'warehouse'
+          ? me.warehouse_orgs
+          : (space === 'responder' || space === 'personal') && me.volunteer_org_id
+            ? [me.volunteer_org_id]
+            : []
+  const org = scopes.length === 1 ? scopes[0] : scopes.includes(association) ? association : ''
+  const orgName = (id: string) => orgs.data?.find((o) => o.id === id)?.name
+  const scoped = {
+    ...me,
+    coordinator_orgs: space === 'coordinator' ? (org ? [org] : me.coordinator_orgs) : [],
+    field_orgs: space === 'field' ? (org ? [org] : me.field_orgs) : [],
+  }
+  const stockAccess = org ? me.warehouse_orgs.includes(org) : me.warehouse_ids.length > 0
+  const routes = paths(me, space).filter((route) => route !== '/transfers' || stockAccess)
+  const home = routes[0]
+  const personal = space === 'personal'
+  useEffect(() => {
+    sessionStorage.setItem('space', space)
+    setChosen(space)
+  }, [space])
+  useEffect(() => setMenu(false), [path])
+
+  function changeSpace(next: Space) {
+    setAssociation('')
+    sessionStorage.removeItem('association')
+    setChosen(next)
+    navigate(spaces[next][0])
+  }
+
+  let page: JSX.Element
+  if (path === '/request') page = <RequestHelp />
+  else if (path === '/notifications') page = <Notifications />
+  else if (incident && (me.coordinator_orgs.length || me.volunteer_id))
+    page = <IncidentDetail key={path} id={path.split('/')[2]} me={me} />
+  else if (!routes.includes(path)) page = <Redirect to={home} />
+  else if (path === '/operations')
+    page = (
+      <Suspense fallback={<Loading />}>
+        <Operations org={org} me={me} />
+      </Suspense>
+    )
+  else if (path === '/inbox') page = <Inbox params={params} org={org} />
+  else if (path === '/resources') page = <Resources org={org} canManageStock={stockAccess} />
+  else if (path === '/coverage') page = <Coverage me={scoped} />
+  else if (path === '/teams') page = <Teams me={scoped} />
+  else if (path === '/families') page = <Households me={scoped} params={params} />
+  else if (path === '/admin') page = <Admin userId={me.user_id} />
+  else if (path === '/warehouse') page = <Warehouse me={scoped} org={org} />
+  else if (path === '/transfers') page = <Transfers org={org} />
+  else if (path === '/tasks' || path === '/emergency' || path === '/field')
+    page = (
+      <MyTasks
+        key={path}
+        view={path === '/field' ? 'field' : path === '/emergency' ? 'emergency' : 'personal'}
+        pending={!me.volunteer_id || (path === '/field' && !!org && org !== me.volunteer_org_id)}
+      />
+    )
+  else if (path === '/association') page = <AssociationApplication />
+  else
+    page = (
+      <Contributions
+        key={params.toString()}
+        personal={personal}
+        org={org}
+        params={params}
+        me={scoped}
+        onUpdate={onUpdate}
+      />
+    )
+
+  return (
+    <>
+      <header className="staff-header">
+        <Logo />
+        <div className="switchers">
+          <select
+            aria-label={t('space.label')}
+            value={space}
+            onChange={(e) => changeSpace(e.target.value as Space)}
+          >
+            {options.map((k) => (
+              <option value={k} key={k}>
+                {t('space.' + k)}
+              </option>
+            ))}
+          </select>
+          {scopes.length > 1 ? (
+            <select
+              aria-label={t('space.org')}
+              value={org}
+              onChange={(e) => {
+                setAssociation(e.target.value)
+                sessionStorage.setItem('association', e.target.value)
+                if (incident) navigate(home)
+              }}
+            >
+              <option value="">{t('space.all')}</option>
+              {scopes.map((id) => (
+                <option key={id} value={id}>
+                  {orgName(id) ?? '…'}
+                </option>
+              ))}
+            </select>
+          ) : (
+            org && (
+              <span className="row">
+                <Building2 size={16} />
+                <bdi>{orgName(org)}</bdi>
+              </span>
+            )
+          )}
+        </div>
+        <Language />
+        <a href="#/notifications" aria-label={t('notice.title')} title={t('notice.title')}>
+          <Bell size={20} />
+        </a>
+        <bdi className="user-name">{me.display_name}</bdi>
+        <button className="logout" aria-label={t('nav.logout')} onClick={logout}>
+          <LogOut size={18} />
+          <span>{t('nav.logout')}</span>
+        </button>
+        <button
+          className="toggle-nav"
+          aria-expanded={menu}
+          aria-label={t('nav.menu')}
+          onClick={() => setMenu(!menu)}
+        >
+          {menu ? <X /> : <Menu />}
+        </button>
+      </header>
+      <nav className={'staff-nav ' + (menu ? 'expanded' : '')} aria-label={t('nav.menu')}>
+        {routes.map((to) => (
+          <a
+            key={to}
+            href={'#' + to}
+            onClick={() => setMenu(false)}
+            aria-current={path === to || (incident && to === '/inbox') ? 'page' : undefined}
+          >
+            {t(labels[to])}
+          </a>
+        ))}
+        <a href="#/request">{t('nav.request')}</a>
+      </nav>
+      <main id="main" tabIndex={-1} key={space + org}>
+        <ErrorBox error={orgs.error} onRetry={orgs.reload} />
+        {personal && me.volunteer_status === 'pending' && <PendingMembership onApproved={onUpdate} />}
+        {page}
+      </main>
+    </>
+  )
 }
 
 export default function App() {
-  const { t, lang, setLang } = useI18n()
+  const { t } = useI18n()
   const [me, setMe] = useState<Me | null>(null)
   const [checked, setChecked] = useState(false)
+  const [error, setError] = useState<unknown>()
+  const [offline, setOffline] = useState(!navigator.onLine)
   const [path, params] = useHashRoute()
-
-  useEffect(() => {
-    api
-      .get<Me>('/auth/me')
-      .then((m) => {
-        setCsrf(m.csrf_token)
-        setMe(m)
-      })
-      .catch((e) => {
-        if (!(e instanceof ApiError && e.status === 401)) console.warn('session check failed')
-      })
-      .finally(() => setChecked(true))
-  }, [])
-
-  const onLogin = (m: Me) => {
+  const health = useLoad((signal) => api.get<{ mode: string }>('/health', undefined, signal), [])
+  const home = ['/', '/give', '/how', '/about'].includes(path)
+  const association = path === '/association' || params.has('association')
+  function update(m: Me) {
     setCsrf(m.csrf_token)
     setMe(m)
-    navigate(homeFor(m))
+    setError(null)
   }
-  const logout = async () => {
-    try {
-      await api.post('/auth/logout')
-    } finally {
+  useEffect(() => {
+    const connection = () => setOffline(!navigator.onLine)
+    const expire = () => {
       setCsrf('')
       setMe(null)
-      navigate('/request')
+      navigate('/login')
+    }
+    window.addEventListener('online', connection)
+    window.addEventListener('offline', connection)
+    window.addEventListener('session-ended', expire)
+    const controller = new AbortController()
+    api
+      .get<Me>('/auth/me', undefined, controller.signal)
+      .then(update)
+      .catch((e) => {
+        if (!controller.signal.aborted && !(e instanceof ApiError && e.status === 401)) setError(e)
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setChecked(true)
+      })
+    return () => {
+      controller.abort()
+      window.removeEventListener('online', connection)
+      window.removeEventListener('offline', connection)
+      window.removeEventListener('session-ended', expire)
+    }
+  }, [])
+  // Grants may change during a shift. Re-check on return and while the tab is active.
+  useEffect(() => {
+    if (!me) return
+    const controller = new AbortController()
+    let pending = false
+    async function recheck() {
+      if (document.hidden || pending) return
+      pending = true
+      try {
+        const next = await api.get<Me>('/auth/me', undefined, controller.signal)
+        if (controller.signal.aborted) return
+        if (next.user_id !== me?.user_id || next.csrf_token !== me.csrf_token) {
+          window.location.reload()
+        } else if (JSON.stringify(next) !== JSON.stringify(me)) update(next)
+      } catch {
+        // The API client handles expiration. A temporary outage should preserve drafts.
+      } finally {
+        pending = false
+      }
+    }
+    const timer = window.setInterval(recheck, 60000)
+    document.addEventListener('visibilitychange', recheck)
+    return () => {
+      controller.abort()
+      window.clearInterval(timer)
+      document.removeEventListener('visibilitychange', recheck)
+    }
+  }, [me])
+  useEffect(() => {
+    if (!home) window.scrollTo(0, 0)
+  }, [path, home])
+  useEffect(() => {
+    document.title = t('app.name') + ' · ' + t(labels[path] ?? 'site.label')
+  }, [path, t])
+
+  function login(m: Me, join = false) {
+    sessionStorage.removeItem('space')
+    sessionStorage.removeItem('association')
+    update(m)
+    navigate(join ? '/association' : spaces[workspaces(m)[0]][0])
+  }
+  async function logout() {
+    try {
+      await api.post('/auth/logout')
+      setCsrf('')
+      setMe(null)
+      sessionStorage.removeItem('space')
+      navigate('/')
+    } catch (err) {
+      setError(err)
     }
   }
 
-  const roles = me?.roles ?? []
-  const isCoord = roles.includes('coordinator')
-  const isVol = roles.includes('volunteer')
-  const isAdmin = roles.includes('admin')
-
   let page: JSX.Element
   if (!checked) page = <Loading />
-  else if (path === '/' || path === '') page = me ? <Redirect to={homeFor(me)} /> : <RequestHelp />
-  else if (path === '/request') page = <RequestHelp />
-  else if (path === '/login') page = me ? <Redirect to={homeFor(me)} /> : <Login onLogin={onLogin} />
-  else if (!me) page = <Login onLogin={onLogin} />
-  else if (path === '/notifications') page = <Notifications/>
-  else if (path === '/contributions') page = <Contributions me={me} onUpdate={setMe}/>
-  else if (path === '/inbox' && isCoord) page = <Inbox params={params} />
-  else if (path.startsWith('/incidents/') && (isCoord || isVol)) page = <IncidentDetail key={path} id={path.split('/')[2]} me={me} />
-  else if (path === '/families' && (isCoord || roles.includes('field_member'))) page = <Households me={me} />
-  else if (path === '/warehouse' && (isCoord || roles.includes('warehouse_manager'))) page = <Warehouse me={me}/>
-  else if (path === '/transfers' && roles.includes('warehouse_manager')) page = <Transfers />
-  else if (path === '/teams' && isCoord) page = <Teams me={me} />
-  else if (path === '/resources' && isCoord) page = <Resources canManageStock={roles.includes('warehouse_manager')} />
-  else if (path === '/coverage' && isCoord) page = <Coverage me={me}/>
-  else if (path === '/tasks' && (isVol||me.volunteer_status==='pending')) page = <MyTasks pending={!isVol}/>
-  else if (path === '/admin' && isAdmin) page = <Admin userId={me.user_id}/>
-  else page = <Redirect to={homeFor(me)} />
-
-  const link = (to: string, label: string) => (
-    <a href={`#${to}`} aria-current={path.startsWith(to) ? 'page' : undefined}>
-      {label}
-    </a>
-  )
-
+  else if (me)
+    page = <Workspace key={me.user_id} me={me} path={path} params={params} onUpdate={update} logout={logout} />
+  else
+    page = (
+      <>
+        <PublicHeader path={path} />
+        <main id="main" tabIndex={-1} className={home ? 'public-home' : 'public-page pattern'}>
+          {home ? (
+            <Home path={path} />
+          ) : path === '/request' ? (
+            <RequestHelp />
+          ) : path === '/privacy' ? (
+            <section className="card narrow">
+              <h1>{t('site.privacy')}</h1>
+              <p>{t('site.private')}</p>
+            </section>
+          ) : (
+            <Login
+              key={path + params.toString()}
+              register={path === '/register' || path === '/association'}
+              association={association}
+              initialMode={params.get('mode')}
+              onLogin={login}
+            />
+          )}
+        </main>
+        <Footer />
+      </>
+    )
   return (
     <div className="app">
-      <a className="skip" href="#main" onClick={(e) => (e.preventDefault(), document.getElementById('main')?.focus())}>
+      <a
+        className="skip"
+        href="#main"
+        onClick={(e) => {
+          e.preventDefault()
+          document.getElementById('main')?.focus()
+        }}
+      >
         {t('nav.skip')}
       </a>
-      <header className="topbar">
-        <a className="brand" href="#/">
-          <span aria-hidden="true">✚</span> {t('app.name')}
-        </a>
-        <nav aria-label="main">
-          {link('/request', t('nav.request'))}
-          {isCoord && link('/inbox', t('nav.inbox'))}
-          {isCoord && link('/resources', t('nav.resources'))}
-          {(isCoord || roles.includes('field_member')) && link('/families', t('family.title'))}
-          {(isCoord || roles.includes('warehouse_manager')) && link('/warehouse', t('stock.manage'))}
-          {roles.includes('warehouse_manager') && link('/transfers', t('tr.title'))}
-          {isCoord && link('/teams', t('teams.title'))}
-          {isCoord && link('/coverage', t('nav.coverage'))}
-          {me && link('/notifications',t('notice.title'))}
-          {me && link('/contributions', t('con.title'))}
-          {isVol && link('/tasks', t('nav.tasks'))}
-          {isAdmin && link('/admin', t('nav.admin'))}
-        </nav>
-        <div className="row">
-          <button type="button" className="secondary small" onClick={() => setLang(lang === 'ar' ? 'en' : 'ar')} lang={lang === 'ar' ? 'en' : 'ar'}>
-            {t('lang.switch')}
-          </button>
-          {me ? (
-            <>
-              <span className="small">{me.display_name}</span>
-              <button type="button" className="secondary small" onClick={logout}>
-                {t('nav.logout')}
-              </button>
-            </>
-          ) : (
-            <a href="#/login" className="small">
-              {t('nav.login')}
-            </a>
-          )}
+      {health.data?.mode === 'demo' && <div className="demo-label">{t('app.demo')}</div>}
+      {offline && (
+        <div className="alert alert-warn" role="status">
+          {t('space.connect')}
         </div>
-      </header>
-      <div className="demo-banner">{t('app.demo')}</div>
-      <main id="main" tabIndex={-1}>
-        {me && me.volunteer_status === 'pending' && <PendingMembership onApproved={onLogin}/>}
-        {page}
-      </main>
+      )}
+      <ErrorBox error={error} onRetry={() => window.location.reload()} />
+      {page}
     </div>
   )
 }

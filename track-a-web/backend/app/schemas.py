@@ -57,6 +57,10 @@ class MeOut(BaseModel):
     field_orgs: list[uuid.UUID]
     volunteer_status: str | None
     coordinator_orgs: list[uuid.UUID]
+    warehouse_orgs: list[uuid.UUID]
+    warehouse_ids: list[uuid.UUID]
+    volunteer_org_id: uuid.UUID | None
+    responder_skills: list[str]
     volunteer_id: uuid.UUID | None
     csrf_token: str
 
@@ -86,6 +90,8 @@ class PreviewIn(Strict):
 
 
 class IntakeIn(Strict):
+    type: Literal["AID", "SOS"] = "AID"
+    severity: Severity | None = None
     submission_id: uuid.UUID
     text: str = Field(min_length=1, max_length=4000)
     location: LocationIn | None = None
@@ -243,7 +249,7 @@ class VolunteerPatchIn(Strict):
 
 class TaskTransitionIn(Strict):
     expected_version: int
-    action: Literal["accept", "decline", "start", "complete", "request_reassignment", "progress", "fail"]
+    action: Literal["accept", "decline", "start", "complete", "request_reassignment", "progress", "arrive", "fail"]
     reason: str | None = Field(default=None, max_length=300)
     outcome: str | None = Field(default=None, max_length=2000)
 

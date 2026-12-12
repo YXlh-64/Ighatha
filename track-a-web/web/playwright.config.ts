@@ -17,6 +17,7 @@ export default defineConfig({
   projects: [
     { name: 'desktop', use: { ...devices['Desktop Chrome'] }, testMatch: /flow\.spec\.ts/ },
     { name: 'operations', use: { ...devices['Desktop Chrome'] }, testMatch: /contributions\.spec\.ts/ },
+    { name: 'mapping', use: { ...devices['Desktop Chrome'] }, testMatch: /mapping\.spec\.ts/ },
     { name: 'mobile', use: { ...devices['Pixel 5'] }, testMatch: /mobile\.spec\.ts/ },
   ],
 })

@@ -47,6 +47,7 @@ class MainActivity : ComponentActivity() {
                 LocalLayoutDirection provides if (ar) LayoutDirection.Rtl else LayoutDirection.Ltr,
             ) {
                 MaterialTheme(
+                    typography = wabelTypography(ar),
                     colorScheme =
                         lightColorScheme(
                             primary = Pine,
@@ -54,7 +55,7 @@ class MainActivity : ComponentActivity() {
                             background = Paper,
                             surface = Paper,
                             onSurface = Ink,
-                            secondaryContainer = Color(0xffe1eed7),
+                            secondaryContainer = Mint,
                             onSecondaryContainer = Ink,
                             outline = Muted,
                             error = Brick,
@@ -151,7 +152,7 @@ private fun App(repo: Repository, receiptKey: String?) {
 
     Column(Modifier.fillMaxSize().background(Paper).safeDrawingPadding()) {
         Row(
-            Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp),
+            Modifier.fillMaxWidth().background(Color.White).padding(horizontal = 20.dp, vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween,
         ) {
@@ -166,7 +167,7 @@ private fun App(repo: Repository, receiptKey: String?) {
             Text(
                 t("Training demo", "نسخة تدريبية"),
                 Modifier.clip(RoundedCornerShape(20.dp))
-                    .background(if (page == "demo") Pine else Color(0xffe6ecd9))
+                    .background(if (page == "demo") Pine else Mint)
                     .clickable {
                         justSaved = false
                         page = if (page == "demo") "" else "demo"
@@ -353,7 +354,7 @@ private fun App(repo: Repository, receiptKey: String?) {
                             icon = { Glyph(id, if (picked) Pine else Muted, 21) },
                             label = { Text(title, fontSize = 12.sp) },
                             colors =
-                                NavigationBarItemDefaults.colors(indicatorColor = Color(0xffe0eed4)),
+                                NavigationBarItemDefaults.colors(indicatorColor = Mint),
                         )
                     }
             }
@@ -392,14 +393,15 @@ private fun App(repo: Repository, receiptKey: String?) {
 
 @Composable
 private fun ActionCard(urgent: Boolean, click: () -> Unit) {
-    val bg = if (urgent) Brick else Color.White
+    val bg = if (urgent) Orange else Mint
     val fg = if (urgent) Color.White else Pine
     Row(
         Modifier.fillMaxWidth()
             .heightIn(min = if (urgent) 92.dp else 82.dp)
             .clip(shape)
             .background(bg)
-            .border(1.dp, if (urgent) Brick else Line, shape)
+            .wabelPattern(fg)
+            .border(1.dp, if (urgent) Orange else Line, shape)
             .clickable(onClick = click)
             .padding(18.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -408,7 +410,7 @@ private fun ActionCard(urgent: Boolean, click: () -> Unit) {
         Box(
             Modifier.size(50.dp)
                 .background(
-                    if (urgent) Color.White.copy(alpha = .16f) else Color(0xffeaf0df),
+                    if (urgent) Color.White.copy(alpha = .16f) else Mint,
                     RoundedCornerShape(14.dp),
                 ),
             contentAlignment = Alignment.Center,

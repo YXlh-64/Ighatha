@@ -42,7 +42,7 @@ export default function IncidentDetail({ id, me }: { id: string; me: Me }) {
   const detail = useLoad((s) => api.get<Detail>(`/incidents/${id}`, undefined, s), [id], 10000)
   const areas = useLoad((s) => api.get<Area[]>('/areas', undefined, s), [])
   const items = useLoad((s) => api.get<Item[]>('/items', undefined, s), [])
-  const warehouses = useLoad((s) => api.get<WarehouseRow[]>('/warehouses', undefined, s), [id])
+  const warehouses = useLoad((s) => me.warehouse_ids.length ? api.get<WarehouseRow[]>('/warehouses', undefined, s) : Promise.resolve([]), [id])
   const reloadAll = () => {
     detail.reload()
     warehouses.reload()
@@ -56,7 +56,7 @@ export default function IncidentDetail({ id, me }: { id: string; me: Me }) {
     return (
       <section className="detail card">
         <a href="#/tasks" className="back">
-          ← {t('nav.tasks')}
+          <span className="forward">←</span> {t('nav.tasks')}
         </a>
         <h1>
           <Id>{d.public_ref}</Id> <StateBadge state={d.state} />
@@ -78,7 +78,7 @@ export default function IncidentDetail({ id, me }: { id: string; me: Me }) {
   return (
     <section className="detail">
       <a href="#/inbox" className="back">
-        ← {t('det.back')}
+        <span className="forward">←</span> {t('det.back')}
       </a>
       <header className="page-head">
         <h1>
@@ -333,7 +333,7 @@ function NeedsSection({ d, items, warehouses, closed, onDone }: { d: Detail; ite
         </table>
       </div>
       {!closed && <RequestReservation needs={d.needs}/>}
-      {d.reservations.length > 0 && <Reservations d={d} onDone={onDone} />}
+      {d.reservations.length > 0 && <Reservations d={d} warehouses={warehouses} onDone={onDone} />}
       {!closed && <AddNeed incidentId={d.id} items={items} onDone={onDone} itemName={itemName} />}
     </div>
   )
@@ -431,7 +431,7 @@ function NeedRowView({
               <button type="button" className="link" onClick={() => setEditing((v) => !v)}>
                 {t('det.need.edit')}
               </button>
-              {n.review_status === 'confirmed' && n.item && (n.open_to_allocation ?? 0) > 0 && (
+              {warehouses.length>0 && n.review_status === 'confirmed' && n.item && (n.open_to_allocation ?? 0) > 0 && (
                 <button type="button" className="link" onClick={() => setReserving((v) => !v)}>
                   {t('det.need.reserve')}
                 </button>
@@ -486,6 +486,7 @@ function NeedRowView({
               className="grid4"
               onSubmit={(e) => {
                 e.preventDefault()
+                if (!window.confirm(t('space.confirm'))) return
                 m.run(() =>
                   api.post(
                     '/stock/movements',
@@ -523,7 +524,7 @@ function NeedRowView({
   )
 }
 
-function Reservations({ d, onDone }: { d: Detail; onDone: () => void }) {
+function Reservations({ d, warehouses, onDone }: { d: Detail; warehouses:WarehouseRow[]; onDone: () => void }) {
   const { t } = useI18n()
   const m = useMutation(onDone)
   const label = (needId: string) => d.needs.find((n) => n.id === needId)?.original_label ?? ''
@@ -539,12 +540,12 @@ function Reservations({ d, onDone }: { d: Detail; onDone: () => void }) {
             </Id>{' '}
             ({t('res.reserved')} <Id>{r.remaining}</Id>)
             {r.needs_release && <Flag kind="stale" />}
-            {r.remaining > 0 && (
+            {r.remaining > 0 && warehouses.some(w=>w.id===r.warehouse_id) && (
               <button
                 type="button"
                 className="link"
                 disabled={m.busy}
-                onClick={() => m.run(() => api.post('/stock/movements', { kind: 'release', reservation_id: r.id, quantity: r.remaining, reason: 'released by coordinator' }))}
+                onClick={() => window.confirm(t('space.confirm')) && m.run(() => api.post('/stock/movements', { kind: 'release', reservation_id: r.id, quantity: r.remaining, reason: 'released by coordinator' }))}
               >
                 {t('det.release')}
               </button>
@@ -671,10 +672,10 @@ function TasksSection({ d, closed, onDone }: { d: Detail; closed: boolean; onDon
       {d.tasks.length === 0 ? (
         <Empty />
       ) : (
-        <ul className="tasks">
+        <ul className="timeline tasks">
           {d.tasks.map((x) => (
             <li key={x.id}>
-              <strong>{x.assignee_name??t('task.proposed')}</strong> · {x.role} · {x.skill} · <span className={`badge task-${x.state}`}>{t(`task.${x.state}`)}</span> · <Id>{fmtTime(x.updated_at)}</Id>
+              <strong>{x.assignee_name??t('task.proposed')}</strong> · {t('task.'+x.role,x.role)} · {t('skill.'+x.skill,x.skill)} · <span className={`badge task-${x.state}`}>{t(`task.${x.state}`)}</span> · <Id>{fmtTime(x.updated_at)}</Id>
               {x.reason && (
                 <div className="small muted">
                   {t('common.reason')}: <UserText as="span" text={x.reason} />
@@ -746,13 +747,13 @@ function TasksSection({ d, closed, onDone }: { d: Detail; closed: boolean; onDon
                     type="button"
                     disabled={m.busy || (!!activePrimary && role==='primary' && !reason.trim())}
                     onClick={() =>
-                      m.run(() => api.post(`/incidents/${d.id}/assign`, { expected_version: base, volunteer_id: v.id, skill, role, proposal_id:proposal?.id, need_id:needId||null, reason: reason || null }, {idempotencyKey: assignmentKey + v.id}))
+                      window.confirm(t('det.assign')+' · '+v.name+'?') && m.run(() => api.post(`/incidents/${d.id}/assign`, { expected_version: base, volunteer_id: v.id, skill, role, proposal_id:proposal?.id, need_id:needId||null, reason: reason || null }, {idempotencyKey: assignmentKey + v.id}))
                     }
                   >
                     {t('det.assign.submit')}
                   </button>
                 ) : (
-                  <span className="small muted">{v.ineligible_reasons.join(', ')}</span>
+                  <span className="small muted">{v.ineligible_reasons.map(key=>t('eligible.'+key,key)).join(' · ')}</span>
                 )}
               </li>
             ))}
@@ -809,10 +810,10 @@ function ActionsSection({ d, onDone }: { d: Detail; onDone: () => void }) {
             {t('det.reconcile')}
           </button>
         )}
-        <button type="button" className="danger" disabled={m.busy || !reason.trim()} onClick={() => m.run(() => api.post(`/incidents/${d.id}/cancel-confirm`, { expected_version: base, reason }))}>
+        <button type="button" className="danger" disabled={m.busy || !reason.trim()} onClick={() => window.confirm(t('space.confirm')) && m.run(() => api.post(`/incidents/${d.id}/cancel-confirm`, { expected_version: base, reason }))}>
           {t('det.cancelConfirm')}
         </button>
-        <button type="button" disabled={m.busy || !outcome.trim()} onClick={() => m.run(() => api.post(`/incidents/${d.id}/resolve`, { expected_version: base, outcome }))}>
+        <button type="button" disabled={m.busy || !outcome.trim()} onClick={() => window.confirm(t('space.confirm')) && m.run(() => api.post(`/incidents/${d.id}/resolve`, { expected_version: base, outcome }))}>
           {t('det.resolve')}
         </button>
       </div>

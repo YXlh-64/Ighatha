@@ -78,6 +78,9 @@ export async function request<T>(method: string, path: string, body?: unknown, o
   } catch {
     data = undefined
   }
+  if (resp.status === 401 && csrfToken && path !== '/auth/login') {
+    window.dispatchEvent(new Event('session-ended'))
+  }
   if (!resp.ok) {
     const b = (data ?? {}) as Record<string, unknown>
     throw new ApiError(resp.status, (b.code as string) ?? 'http_error', (b.message as string) ?? resp.statusText, b)

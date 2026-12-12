@@ -12,6 +12,7 @@ from ..errors import AppError, conflict, invalid, not_found
 from ..models import (
     Membership,
     ACTIVE_TASK_STATES,
+    AuditEvent,
     Area,
     Incident,
     Need,
@@ -195,6 +196,7 @@ def assign(db: Session, p: Principal, incident_id: uuid.UUID, data: AssignIn) ->
 
 _TRANSITIONS = {
     "progress": ({"in_progress"}, "in_progress"),
+    "arrive": ({"in_progress"}, "in_progress"),
     "fail": ({"accepted","in_progress"}, "failed"),
     "accept": ({"assigned"}, "accepted"),
     "decline": ({"assigned", "accepted"}, "declined"),
@@ -212,7 +214,14 @@ def transition(db: Session, p: Principal, task_id: uuid.UUID, data: TaskTransiti
     task = db.execute(select(Task).where(Task.id == task_id).with_for_update()).scalar_one()
     if p.volunteer_id is None or task.assignee_id != p.volunteer_id:
         raise not_found("task")
-    if task.skill in ("medical", "first_aid", "rescue") and data.action in ("accept", "start", "progress", "complete"):
+    if data.action == "arrive":
+        if task.skill not in p.responder_skills:
+            raise AppError(403, "responder_authorization_required", "Current responder authorization is required.")
+        if db.scalar(select(AuditEvent.id).where(
+                AuditEvent.object_type == "task", AuditEvent.object_id == task.id,
+                AuditEvent.actor_id == p.user_id, AuditEvent.action == "task.arrive")):
+            raise conflict("already_arrived", "Arrival already recorded.")
+    if task.skill in ("medical", "first_aid", "rescue") and data.action in ("accept", "start", "progress", "complete", "arrive"):
         volunteer = db.get(Volunteer, task.assignee_id)
         authorized = db.scalar(select(Membership.responder_authorized).where(
             Membership.org_id == volunteer.org_id, Membership.user_id == p.user_id))
@@ -272,13 +281,13 @@ def my_tasks(db: Session, p: Principal) -> list[dict[str, Any]]:
     items = {i.id: i for i in db.execute(select(Item)).scalars()}
     areas = {a.id: a for a in db.execute(select(Area)).scalars()}
     out = []
-    membership = db.scalar(select(Membership).join(Volunteer, (Volunteer.org_id == Membership.org_id) &
-        (Volunteer.user_id == Membership.user_id)).where(Volunteer.id == p.volunteer_id))
-    verified = set(db.scalars(select(VolunteerSkill.skill).where(VolunteerSkill.volunteer_id == p.volunteer_id,
-                                                               VolunteerSkill.verified.is_(True))))
+    arrivals = dict(db.execute(select(AuditEvent.object_id, func.min(AuditEvent.created_at)).where(
+        AuditEvent.actor_id == p.user_id, AuditEvent.object_type == "task",
+        AuditEvent.action == "task.arrive",
+        AuditEvent.object_id.in_([task.id for task in tasks])).group_by(AuditEvent.object_id)).all())
     for t in tasks:
         active = t.state in ACTIVE_TASK_STATES
-        emergency = active and membership.responder_authorized and t.skill in verified & {"medical","first_aid","rescue"}
+        emergency = active and t.skill in p.responder_skills
         inc = db.get(Incident, t.incident_id)
         assert inc is not None
         needs = db.execute(
@@ -293,6 +302,8 @@ def my_tasks(db: Session, p: Principal) -> list[dict[str, Any]]:
         area = areas.get(inc.area_id) if inc.area_id else None
         out.append({
             "id": t.id, "state": t.state, "role": t.role, "kind": t.kind, "skill": t.skill,
+            "accepted_at": t.accepted_at, "started_at": t.started_at, "completed_at": t.completed_at,
+            "arrived_at": arrivals.get(t.id), "authorized_response": emergency,
             "reason": t.reason, "outcome": t.outcome, "version": t.version, "created_at": t.created_at,
             "incident": {
                 "id": inc.id, "public_ref": inc.public_ref, "state": inc.state,

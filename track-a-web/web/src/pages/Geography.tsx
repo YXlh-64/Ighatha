@@ -32,11 +32,11 @@ function CoordinateMap({points,label}:{points:Fix[];label:string}) {
   return <canvas ref={ref} width={640} height={260} style={{maxWidth:'100%',height:'auto'}} role="img" aria-label={label}/>
 }
 
-export default function Geography() {
+export default function Geography({org}:{org:string}) {
   const {t,fmtTime,lang}=useI18n()
   const [kind,setKind]=useState('case'),[area,setArea]=useState(''),[offset,setOffset]=useState(0),[origin,setOrigin]=useState('')
   const areas=useLoad(s=>api.get<Area[]>('/areas',undefined,s),[])
-  const places=useLoad(s=>api.get<{items:Place[];more:boolean}>('/geography',{kind,area_id:area||undefined,offset},s),[kind,area,offset])
+  const places=useLoad(s=>api.get<{items:Place[];more:boolean}>('/geography',{kind,org_id:org,area_id:area||undefined,offset},s),[org,kind,area,offset])
   const rows=places.data?.items??[],fixes=rows.filter(located),base=fixes.find(p=>p.id===origin)
   const ordered=base?[...rows].sort((a,b)=>(located(a)?distance(base,a):Infinity)-(located(b)?distance(base,b):Infinity)):rows
   const points=ordered.filter(located)

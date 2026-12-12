@@ -514,7 +514,7 @@ fun NetworkDemoScreen(repo: Repository, openInbox: () -> Unit) {
             Modifier.fillMaxWidth(.74f).padding(18.dp),
             verticalArrangement = Arrangement.spacedBy(5.dp),
         ) {
-            Text(t("Live Wi-Fi Direct relay", "الترحيل المباشر عبر Wi-Fi Direct"), color = Lime, fontSize = 13.sp)
+            Text(t("Live Wi-Fi Direct relay", "الترحيل المباشر عبر Wi-Fi Direct"), color = Peach, fontSize = 13.sp)
             Text(
                 when {
                     !mesh.active -> t("Relay inactive", "الترحيل غير نشط")

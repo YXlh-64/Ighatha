@@ -17,14 +17,14 @@ export async function login(page: Page, user: string) {
   await page.evaluate(() => localStorage.setItem('lang', 'en'))
   await page.reload()
   await page.getByLabel('Login').fill(user)
-  await page.getByLabel('Password').fill(demoPassword())
+  await page.getByLabel('Password',{exact:true}).fill(demoPassword())
   await page.getByRole('button', { name: 'Sign in' }).click()
   await expect(page.getByRole('button', { name: 'Sign out' })).toBeVisible()
 }
 
 export async function logout(page: Page) {
   await page.getByRole('button', { name: 'Sign out' }).click()
-  await expect(page.getByRole('link', { name: 'Staff sign-in' })).toBeVisible()
+  await expect(page.getByRole('link', { name: 'Sign in', exact:true })).toBeVisible()
 }
 
 /** Record every request the browser makes so tests can assert it stays on the app origin. */

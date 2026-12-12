@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { MapPin } from 'lucide-react'
 import { api, ApiError, newId } from '../api'
 import { ErrorBox, Field, Id, useAreaName, useLoad, UserText } from '../components'
 import { useI18n } from '../i18n'
@@ -24,6 +25,8 @@ interface Draft {
   text: string
   areaId: string
   landmark: string
+  type?: 'AID'|'SOS'
+  severity?: string
 }
 
 function loadDraft(): Draft {
@@ -48,6 +51,23 @@ export default function RequestHelp() {
   const [sending, setSending] = useState(false)
   const [error, setError] = useState<unknown>(null)
   const [receipt, setReceipt] = useState<string | null>(null)
+  const [fix,setFix] = useState<{lat:number;lon:number;accuracy_m:number}|null>(null)
+  const [locating,setLocating] = useState(false)
+  const [locationError,setLocationError] = useState(false)
+  const [retryWithNeeds,setRetryWithNeeds] = useState(false)
+  const sos = draft.type === 'SOS'
+
+  function locate() {
+    setLocating(true)
+    setLocationError(false)
+    const fail = () => { setLocationError(true); setLocating(false) }
+    if (!navigator.geolocation) return fail()
+    navigator.geolocation.getCurrentPosition(({coords})=>{
+      setFix({lat:coords.latitude,lon:coords.longitude,accuracy_m:coords.accuracy})
+      setLocating(false)
+    },fail,{timeout:10000})
+  }
+
   const previewSeq = useRef(0)
 
   // Keep the draft (and its submission ID) until the outcome is known, so a retry after a
@@ -96,6 +116,7 @@ export default function RequestHelp() {
     previewSeq.current++ // discard late previews
     setPreviewing(false)
     setSending(true)
+    setRetryWithNeeds(withNeeds)
     setError(null)
     const clarification = preview?.suggestion?.clarification
     const text = clarification && answer.trim() ? `${draft.text}\n\n${clarification}\n${answer.trim()}` : draft.text
@@ -111,10 +132,12 @@ export default function RequestHelp() {
             evidence: l.evidence,
           }))
       : []
-    const location = draft.areaId || draft.landmark ? { area_id: draft.areaId || null, landmark: draft.landmark.trim() || null } : null
+    const location = fix || draft.areaId || draft.landmark ? { ...fix, area_id: draft.areaId || null, landmark: draft.landmark.trim() || null } : null
     try {
       const r = await api.post<{ receipt_ref: string }>('/intake/requests', {
         submission_id: draft.submissionId,
+        type: sos ? 'SOS' : 'AID',
+        severity: sos ? draft.severity ?? 'high' : null,
         text,
         location,
         needs,
@@ -134,6 +157,8 @@ export default function RequestHelp() {
     setPreview(null)
     setAnswer('')
     setReceipt(null)
+    setFix(null)
+    setLocationError(false)
     setError(null)
   }
 
@@ -155,18 +180,32 @@ export default function RequestHelp() {
   }
 
   const sug: Suggestion | null = preview?.suggestion ?? null
-  const canSend = draft.text.trim().length > 0 && !sending
+  const canSend = draft.text.trim().length > 0 && !sending && !locating
 
   return (
-    <section className="card narrow">
+    <section className="card narrow request">
+      <span className="kicker">{t('site.noAccount')}</span>
       <h1>{t('req.title')}</h1>
       <p className="muted">{t('req.intro')}</p>
       <form
         onSubmit={(e) => {
           e.preventDefault()
-          send(false)
+          if (canSend) send(false)
         }}
       >
+        <fieldset className="radios request-type" disabled={sending}>
+          <legend>{t('site.choose')}</legend>
+          {(['AID','SOS'] as const).map(type=><label key={type} className="radio">
+            <input type="radio" name="type" checked={(draft.type??'AID')===type} onChange={()=>setDraft({...draft,type})}/>
+            {t(type==='SOS'?'site.sos':'site.aid')}
+          </label>)}
+        </fieldset>
+        {sos && <fieldset className="radios" disabled={sending}><legend>{t('site.severity')}</legend>
+          {['critical','high','normal'].map(severity=><label key={severity} className={'radio sev-'+severity}>
+            <input type="radio" name="priority" checked={(draft.severity??'high')===severity} onChange={()=>setDraft({...draft,severity})}/>
+            {t('sev.'+severity)}
+          </label>)}
+        </fieldset>}
         <Field label={t('req.text')} hint={`${draft.text.length} / ${MAX} ${t('req.chars')}`}>
           <textarea
             dir="auto"
@@ -194,11 +233,18 @@ export default function RequestHelp() {
           </Field>
         </div>
 
+        <div className="row location">
+          <button type="button" className="secondary" onClick={fix?()=>setFix(null):locate} disabled={locating||sending}>
+            <MapPin size={18}/>{t(locating?'common.loading':fix?'site.remove':'site.locate')}
+          </button>
+          {fix && <Id>{fix.lat.toFixed(5)}, {fix.lon.toFixed(5)} ±{Math.ceil(fix.accuracy_m)} m</Id>}
+          {locationError && <span role="alert">{t('site.locationError')}</span>}
+        </div>
         <div className="row">
           <button type="button" className="secondary" onClick={review} disabled={!draft.text.trim() || previewing || sending}>
             {t('req.review')}
           </button>
-          <button type="submit" disabled={!canSend} data-testid="send-raw">
+          <button type="submit" disabled={!canSend} className="orange" data-testid="send-raw">
             {sending ? t('req.sending') : t('req.sendRaw')}
           </button>
         </div>
@@ -290,7 +336,7 @@ export default function RequestHelp() {
       {error ? (
         <>
           <p className="alert alert-warn">{t('req.failed')}</p>
-          <ErrorBox error={error} onRetry={() => send(Boolean(lines && lines.length))} />
+          <ErrorBox error={error} onRetry={() => send(retryWithNeeds)} />
         </>
       ) : null}
       {areas.error ? <ErrorBox error={areas.error} onRetry={areas.reload} /> : null}

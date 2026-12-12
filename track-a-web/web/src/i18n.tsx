@@ -33,7 +33,8 @@ export function I18nProvider({ children }: { children: ReactNode }) {
       return new Intl.DateTimeFormat(lang === 'ar' ? 'ar-DZ-u-nu-latn' : 'en-GB', {
         dateStyle: 'short',
         timeStyle: 'short',
-      }).format(new Date(iso))
+        hourCycle: 'h23',
+      }).format(new Date(iso)).replace(/\u200f/g, '')
     },
     [lang],
   )

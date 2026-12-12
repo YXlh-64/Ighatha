@@ -6,7 +6,7 @@ import { useI18n } from '../i18n'
 import type { Item, Me, Org, WarehouseRow } from '../types'
 
 type Movement = {id:string; kind:string; item:string; item_ar:string; unit:string; quantity:number; at:string}
-export default function Warehouse({me}:{me:Me}) {
+export default function Warehouse({me,org}:{me:Me;org:string}) {
   const {t,lang,fmtTime}=useI18n()
   const delegated=me.roles.includes('warehouse_manager')
   const stock=useLoad(s=>delegated?api.get<WarehouseRow[]>('/warehouses',undefined,s):Promise.resolve([]),[delegated])
@@ -14,10 +14,15 @@ export default function Warehouse({me}:{me:Me}) {
   const [action,setAction]=useState('receipt'), [qty,setQty]=useState(''), [reason,setReason]=useState('')
   const [busy,setBusy]=useState(false), [error,setError]=useState<unknown>()
   const pending=useRef({payload:'',key:''})
-  const warehouse=stock.data?.find(w=>w.id===site) ?? stock.data?.[0]
+  const managed=stock.data?.filter(w=>!org||w.org_id===org)
+  const warehouse=managed?.find(w=>w.id===site) ?? managed?.[0]
   const lot=warehouse?.lots.find(l=>l.id===batch) ?? warehouse?.lots[0]
   const wid=warehouse?.id
   const history=useLoad(s=>wid?api.get<{items:Movement[];total:number}>(`/warehouses/${wid}/movements`,{offset},s):Promise.resolve(null),[wid,offset])
+  const inspection=useLoad(s=>wid?api.get<{total:number}>('/donations',{view:'incoming',warehouse_id:wid,queue:'inspection',limit:1},s):Promise.resolve(null),[wid])
+  const transfers=useLoad(s=>wid?api.get<{source_wh:string;destination_wh:string;state:string}[]>('/transfers',undefined,s):Promise.resolve([]),[wid])
+  const pendingCount=transfers.data?.filter(r=>(r.source_wh===wid||r.destination_wh===wid)&&
+    ['requested','awaiting_destination','reserved','dispatched','partially_received','discrepancy'].includes(r.state)).length
   async function save() {
     if (!lot || busy || !reason.trim()) return
     setError(null); setBusy(true)
@@ -32,11 +37,25 @@ export default function Warehouse({me}:{me:Me}) {
     } catch(e) {setError(e)} finally {setBusy(false)}
   }
   return <section><h1>{t('stock.manage')}</h1><ErrorBox error={stock.error||history.error||error} onRetry={()=>{stock.reload();history.reload()}}/>
-    {stock.loading && !stock.data && <Loading/>}{stock.data?.length===0 && <Empty/>}
+    {stock.loading && !stock.data && <Loading/>}{managed?.length===0 && <Empty text={t('space.noStock')}/>}
     {warehouse && <div className="card">
       <Field label={t('stock.site')}><select value={warehouse.id} onChange={e=>{setSite(e.target.value);setBatch('');setOffset(0)}}>
-        {stock.data?.map(w=><option key={w.id} value={w.id}>{w.name}</option>)}</select></Field>
-      {lot ? <form onSubmit={e=>{e.preventDefault();if (window.confirm(t('stock.confirm'))) void save()}}>
+        {managed?.map(w=><option key={w.id} value={w.id}>{w.name}</option>)}</select></Field>
+      <ErrorBox error={inspection.error||transfers.error} onRetry={()=>{inspection.reload();transfers.reload()}}/>
+      <div className="work-queue warehouse-links">
+        <a href={'#/contributions?site='+wid}>{t('con.incoming')}</a>
+        <a href={'#/contributions?queue=inspection&site='+wid}>{t('space.inspection')}<b>{inspection.data?.total}</b></a>
+        <a href="#/transfers">{t('space.pending')}<b>{pendingCount}</b></a>
+      </div>
+      <h2>{t('cov.stock')}</h2>
+      <div className="table-wrap stock-levels" tabIndex={0} role="region" aria-label={t('cov.stock')}><table>
+        <thead><tr><th>{t('con.product')}</th>{['onHand','available','reserved','expiring'].map(k=><th key={k}>{t('res.'+k)}</th>)}<th>{t('cov.expired')}</th></tr></thead>
+        <tbody>{warehouse.stock.map(row=><tr key={row.item_id}>
+          <td>{lang==='ar'?row.name_ar:row.name} · {t('unit.'+row.unit,row.unit)}</td>
+          <td>{row.on_hand}</td><td><strong>{row.available}</strong></td><td>{row.reserved}</td><td>{row.expiring_7d}</td><td>{row.expired}</td>
+        </tr>)}</tbody>
+      </table></div>
+      {lot ? <details><summary>{t('stock.action')}</summary><form onSubmit={e=>{e.preventDefault();if (window.confirm(t('stock.confirm'))) void save()}}>
         <Field label={t('stock.batch')}><select value={lot.id} onChange={e=>setBatch(e.target.value)}>{warehouse.lots.map(l=>
           <option key={l.id} value={l.id}>{l.item} · {l.id.slice(0,8)} · {l.expires_at?.slice(0,10) ?? '—'}</option>)}</select></Field>
         <p>{t('res.onHand')} <Id>{lot.on_hand}</Id> · {t('res.available')} <Id>{lot.available}</Id>
@@ -48,13 +67,14 @@ export default function Warehouse({me}:{me:Me}) {
           max={1000000} required value={qty} onChange={e=>setQty(e.target.value)}/></Field>}
         <Field label={t('common.reason')}><input value={reason} required maxLength={300} onChange={e=>setReason(e.target.value)}/></Field>
         <button disabled={busy || !reason.trim() || (action!=='quarantine' && !Number(qty))}>{t('common.save')}</button>
-      </form> : <Empty/>}
+      </form></details> : <Empty/>}
     </div>}
     {warehouse && <ReviewReservations key={warehouse.id} site={warehouse} reload={stock.reload}/>}
-    <WarehouseControls me={me} site={warehouse} reload={stock.reload}/>
+    <WarehouseControls key={wid} me={me} site={warehouse} reload={stock.reload}/>
     {warehouse && history.data && <div className="card"><h2>{t('stock.ledger')}</h2>{history.data.items.length===0 && <Empty/>}
-      <ul>{history.data.items.map(m=><li key={m.id}><bdi>{fmtTime(m.at)}</bdi> · {t('move.'+m.kind)} ·
-        {' '}{lang==='ar'?m.item_ar:m.item} · <Id>{m.quantity} {m.unit}</Id></li>)}</ul>
+      <div className="table-wrap"><table><thead><tr><th>{t('common.updated')}</th><th>{t('stock.action')}</th><th>{t('con.product')}</th><th>{t('req.qty')}</th></tr></thead>
+        <tbody>{history.data.items.map(m=><tr key={m.id}><td><Id>{fmtTime(m.at)}</Id></td><td>{t('move.'+m.kind,m.kind)}</td>
+          <td>{lang==='ar'?m.item_ar:m.item}</td><td><Id>{m.quantity} {t('unit.'+m.unit,m.unit)}</Id></td></tr>)}</tbody></table></div>
       <button disabled={!offset} onClick={()=>setOffset(offset-25)}>{t('stock.prev')}</button>
       <button disabled={offset+25>=history.data.total} onClick={()=>setOffset(offset+25)}>{t('stock.next')}</button>
     </div>}

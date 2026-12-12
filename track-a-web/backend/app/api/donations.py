@@ -158,6 +158,9 @@ def lines(db, row):
 @router.get("")
 def offers(
     view: Literal["mine", "incoming"] = "mine",
+    org_id: UUID | None = None,
+    warehouse_id: UUID | None = None,
+    queue: Literal["review", "inspection"] | None = None,
     limit: int = Query(default=20, ge=1, le=100),
     offset: int = Query(default=0, ge=0),
     p: Principal = Depends(principal),
@@ -171,6 +174,13 @@ def offers(
             Donation.warehouse_id.in_(p.warehouse_ids),
         )
     )
+    if org_id:
+        scope = scope & (Donation.org_id == org_id)
+    if warehouse_id:
+        scope = scope & (Donation.warehouse_id == warehouse_id)
+    if queue:
+        states = ("SUBMITTED", "UNDER_REVIEW") if queue == "review" else ("RECEIVED", "PARTIALLY_RECEIVED")
+        scope = scope & Donation.status.in_(states)
     rows = db.scalars(
         select(Donation)
         .where(scope)

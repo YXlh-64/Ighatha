@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { api, newId } from '../api'
 import { Empty, ErrorBox, Field, Id, Loading, useLoad } from '../components'
 import { useI18n } from '../i18n'
@@ -7,20 +7,32 @@ import type { Area, Item, Me, Org } from '../types'
 interface Row {id:string;org_id:string; opaque_ref:string; household_size:number|null}
 interface History {assessments?:{reference:string;recorded_at:string;observation:string;accessibility:string|null;estimated_people:number|null}[];contact?:string;support?:string;remaining:{item:string;unit:string;quantity:number}[];members:{id:string;label:string;support:string}[];id:string;can_edit:boolean;verified_at:string|null;reference:string;version:number;delivered:{item:string;unit:string;quantity:number}[]}
 
-export default function Households({me}:{me:Me}) {
+export default function Households({me,params}:{me:Me;params:URLSearchParams}) {
   const {t,fmtNum,fmtTime,lang}=useI18n()
   const [query,setQuery]=useState(''), [fid,setFid]=useState(''), [token,setToken]=useState('')
   const scopes = [...new Set([...me.coordinator_orgs,...me.field_orgs])]
+  const scopedOrg=scopes.length===1?scopes[0]:''
   const [size,setSize]=useState('1'), [org,setOrg]=useState(scopes[0])
   const [shareOrg,setShareOrg]=useState('')
   const [qr,setQr]=useState<{image:string;token:string}|null>(null), [err,setErr]=useState<unknown>()
   const [busy,setBusy]=useState(false), [other,setOther]=useState(''), [reason,setReason]=useState('')
   const orgs=useLoad(s=>api.get<Org[]>('/organizations',undefined,s),[])
   const areas=useLoad(s=>api.get<Area[]>('/areas',undefined,s),[])
-  const list=useLoad(s=>api.get<Row[]>('/families',{q:query},s),[query])
+  const list=useLoad(s=>api.get<Row[]>('/families',{q:query,org_id:scopedOrg},s),[query,scopedOrg])
   const detail=useLoad(s=>fid?api.get<History>(`/families/${fid}/aid-history`,undefined,s):Promise.resolve(null),[fid])
   const h=detail.data?.id===fid?detail.data:null
-  function select(id:string) {setFid(id);setQr(null);setOther('');setReason('')}
+  function assessment() {
+    const form=document.querySelector<HTMLDetailsElement>('#assessment')
+    if(form){form.open=true;form.scrollIntoView({block:'start'})}
+  }
+  useEffect(()=>{
+    if(params.has('new')) document.getElementById('new-household')?.scrollIntoView()
+    if(params.has('assessment')) assessment()
+  },[params])
+  function select(id:string) {
+    const row=list.data?.find(r=>r.id===id)
+    if(row && scopes.includes(row.org_id))setOrg(row.org_id)
+    setFid(id);setQr(null);setOther('');setReason('')}
   async function save(fn:()=>Promise<void>) {
     setErr(null); setBusy(true)
     try { await fn(); list.reload(); detail.reload() } catch(e) {setErr(e)} finally {setBusy(false)}
@@ -28,13 +40,13 @@ export default function Households({me}:{me:Me}) {
   return <section><h1>{t('family.title')}</h1><ErrorBox error={err||list.error||detail.error||orgs.error||areas.error} onRetry={list.reload}/>
     <div className="cols"><div className="card">
     <Field label={t('family.find')}><input value={query} onChange={e=>setQuery(e.target.value)}/></Field>
-    {list.loading && !list.data && <Loading/>}{list.data?.length===0 && <Empty/>}
+    {list.loading && !list.data && <Loading/>}{list.data?.length===0 && <Empty text={t('space.noVisit')}/>}
     <ul>{list.data?.map(r=><li key={r.id}><button className="secondary" onClick={()=>select(r.id)}><Id>{r.opaque_ref}</Id> · {fmtNum(r.household_size)}</button></li>)}</ul>
     <form onSubmit={e=>{e.preventDefault();void save(async()=>{
       const row=await api.post<History>('/families/qr/lookup',{token:token.trim()});select(row.id)
     })}}><Field label={t('family.token')}><input dir="ltr" value={token} onChange={e=>setToken(e.target.value)} required/></Field>
     <button disabled={busy}>{t('family.lookup')}</button></form>
-    </div><div className="card"><h2>{t('family.create')}</h2>
+    </div><div id="new-household" className="card"><h2>{t('family.create')}</h2>
     <form onSubmit={e=>{e.preventDefault();const f=new FormData(e.currentTarget);void save(async()=>{
       const row=await api.post<{id:string}>('/families',{org_id:org,household_size:Number(size),area_id:f.get('area')||null,contact:f.get('contact')||null,support:f.get('support')||null});select(row.id)
     })}}>
@@ -45,8 +57,9 @@ export default function Households({me}:{me:Me}) {
         <Field label={t('field.support')}><input name="support" maxLength={300}/></Field></details>
       <button disabled={busy}>{t('common.save')}</button>
     </form></div></div>
-    <Assessment key={org} onSaved={detail.reload} org={org} rows={list.data?.filter(r=>r.org_id===org) ?? []} selected={list.data?.some(r=>r.id===fid && r.org_id===org)?fid:''}/>
+    <Assessment key={org+fid} onSaved={detail.reload} org={org} rows={list.data?.filter(r=>r.org_id===org) ?? []} selected={list.data?.some(r=>r.id===fid && r.org_id===org)?fid:''}/>
     {h && <div className="card"><h2><Id>{h.reference}</Id></h2> {h.contact && <p>{t('org.contact')} · <bdi>{h.contact}</bdi></p>}
+    {list.data?.some(r=>r.id===h.id && r.org_id===org) && <button onClick={assessment}>{t('space.follow')}</button>}
     {h.support && <p>{t('field.support')} · <bdi>{h.support}</bdi></p>}<h3>{t('family.history')}</h3>
     {h.delivered.length===0?<Empty/>:<ul>{h.delivered.map(d=><li key={d.item+d.unit}>{d.item} · {fmtNum(d.quantity)} {d.unit}</li>)}</ul>}
     <h3>{t('cov.outstanding')}</h3>{h.remaining.length===0?<Empty/>:<ul>{h.remaining.map(r=><li key={r.item+r.unit}>{r.item} · {r.quantity} {r.unit}</li>)}</ul>}
@@ -58,11 +71,11 @@ export default function Households({me}:{me:Me}) {
         await api.post(`/families/${fid}/members`,Object.fromEntries(new FormData(form)));form.reset()
       })}}><Field label={t('field.member')}><input name="label" required maxLength={80}/></Field>
         <Field label={t('field.support')}><input name="support" maxLength={160}/></Field><button disabled={busy}>{t('common.save')}</button></form></details>}
-    {h.can_edit && <>{!h.verified_at && <button disabled={busy} onClick={()=>void save(async()=>{await api.post(`/families/${fid}/verify`,{expected_version:h.version})})}>{t('family.verify')}</button>}
+    {h.can_edit && me.coordinator_orgs.length>0 && <>{!h.verified_at && <button disabled={busy} onClick={()=>void save(async()=>{await api.post(`/families/${fid}/verify`,{expected_version:h.version})})}>{t('family.verify')}</button>}
     <details><summary>{t('family.share')}</summary><Field label={t('admin.orgs')}><select value={shareOrg} onChange={e=>setShareOrg(e.target.value)}>
     <option value="">—</option>{orgs.data?.map(o=><option key={o.id} value={o.id}>{o.name}</option>)}</select></Field>
     <Field label={t('common.reason')}><input value={reason} maxLength={300} onChange={e=>setReason(e.target.value)}/></Field>
-    <button disabled={busy || !reason.trim() || !shareOrg} onClick={()=>void save(async()=>{await api.post(`/families/${fid}/share`,{destination:shareOrg,reason,expected_version:h.version})})}>{t('family.share')}</button></details>
+    <button disabled={busy || !reason.trim() || !shareOrg} onClick={()=>window.confirm(t('space.confirm')) && void save(async()=>{await api.post(`/families/${fid}/share`,{destination:shareOrg,reason,expected_version:h.version})})}>{t('family.share')}</button></details>
     <button disabled={busy} onClick={()=>{if(window.confirm(t('family.revoke'))) void save(async()=>{
       setQr(await api.post(`/families/${fid}/qr/rotate`,{expected_version:h.version}))
     })}}>{t('family.rotate')}</button>
@@ -81,7 +94,7 @@ function Assessment({org,rows,selected,onSaved}:{org:string;rows:Row[];selected:
   const items=useLoad(s=>api.get<Item[]>('/items',undefined,s),[])
   const [busy,setBusy]=useState(false),[error,setError]=useState<unknown>(),[receipt,setReceipt]=useState('')
   const [key,setKey]=useState(newId),[kind,setKind]=useState('goods')
-  return <details className="card"><summary>{t('field.title')}</summary><form key={selected} onSubmit={async e=>{
+  return <details id="assessment" className="card"><summary>{t('field.title')}</summary><form key={selected} onSubmit={async e=>{
     e.preventDefault();const form=e.currentTarget, f=new FormData(form)
     const product=items.data?.find(i=>i.id===f.get('product'))
     setBusy(true);setError(null)

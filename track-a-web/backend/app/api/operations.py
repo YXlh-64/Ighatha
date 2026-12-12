@@ -341,6 +341,7 @@ def set_location(
 
 @router.get("/geography")
 def geography(
+    org_id: UUID | None = None,
     area_id: UUID | None = None,
     kind: str = Query(
         "case", pattern="^(case|warehouse|volunteer|mission|household|area)$"
@@ -352,7 +353,7 @@ def geography(
     from ..models import Area, Family, User
     from ..services.people import position_for
 
-    p.require_coordinator()
+    p = p.coordinator_scope(db, org_id)
     # Each row uses its own reported coordinates. A missing fix stays null in the list.
     if kind in ("case", "mission"):
         q = select(Incident).where(visible_incident_filter(p))
@@ -364,6 +365,12 @@ def geography(
             {
                 "id": (row[1].id if kind == "mission" else inc.id),
                 "label": inc.public_ref,
+                "type": inc.type,
+                "severity": inc.reviewed_severity or inc.reported_severity,
+                "reviewed": inc.reviewed_severity is not None,
+                "submitted": inc.source_created_at or inc.arrived_at,
+                "landmark": inc.landmark,
+                "quality": inc.location_quality,
                 "area_id": inc.area_id,
                 "latitude": inc.lat,
                 "longitude": inc.lon,
@@ -378,6 +385,20 @@ def geography(
             )
             for inc in [row[0]]
         ]
+        if kind == "case" and result:
+            from ..models import ACTIVE_TASK_STATES, Need
+
+            by_id = {row["id"]: row for row in result}
+            for row in result:
+                row.update(categories=[], missions=0, assigned=False)
+            for iid, category in db.execute(select(Need.incident_id, Need.category).where(
+                    Need.incident_id.in_(by_id), Need.review_status != "rejected").distinct()):
+                by_id[iid]["categories"].append(category)
+            for iid, role in db.execute(select(Task.incident_id, Task.role).where(
+                    Task.incident_id.in_(by_id), Task.state.in_(ACTIVE_TASK_STATES))):
+                by_id[iid]["missions"] += 1
+                if role == "primary":
+                    by_id[iid]["assigned"] = True
     elif kind == "volunteer":
         q = (
             select(Volunteer, User.display_name)

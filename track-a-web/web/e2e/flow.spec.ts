@@ -5,16 +5,18 @@ import { login, logout, trackOrigins } from './env'
 // a fresh demo stack and the school gateway event ingested twice (gw-A, gw-B).
 test.describe.configure({ mode: 'serial' })
 
-test('demo: duplicate gateway event, mixed-language request, joint plan, partial delivery', async ({ page, baseURL }) => {
+test('demo: duplicate gateway event, mixed-language request, manual reservation, partial delivery', async ({ page, baseURL }) => {
   const offOrigin = trackOrigins(page, baseURL!)
 
   // ---- Public request page: Arabic RTL by default -------------------------------------------
   await page.goto('/')
   await expect(page.locator('html')).toHaveAttribute('dir', 'rtl')
   await expect(page.locator('html')).toHaveAttribute('lang', 'ar')
-  await page.getByRole('button', { name: 'English' }).click()
+  await page.locator('.public-header .language').click()
   await expect(page.locator('html')).toHaveAttribute('dir', 'ltr')
 
+  await page.getByRole('link',{name:'Request assistance',exact:true}).first().click()
+  page.on('dialog', dialog=>dialog.accept())
   const hallText = "في القاعة نحتاجو un kit d'eau و10 بطانيات"
   await page.getByLabel('What do you need?').fill(hallText)
   await page.getByLabel('Area (optional)').selectOption({ label: 'Hall Quarter' })
@@ -41,6 +43,7 @@ test('demo: duplicate gateway event, mixed-language request, joint plan, partial
 
   // ---- Coordinator: two incidents (gateway replay collapsed into one) -----------------------
   await login(page, 'coord')
+  await page.getByRole('link',{name:'Inbox',exact:true}).click()
   await expect(page.locator('table.inbox tbody tr')).toHaveCount(2)
   await expect(page.getByText('Phone gateway')).toHaveCount(1)
 
@@ -77,15 +80,18 @@ test('demo: duplicate gateway event, mixed-language request, joint plan, partial
   await triage.getByRole('button', { name: 'Confirm review' }).click()
   await expect(page.locator('.page-head')).toContainText('Triaged')
 
-  // ---- Compare plans: 1 of 2 (nearest-first) versus 2 of 2 (joint) --------------------------
-  await page.getByRole('link', { name: 'Resources and plan' }).click()
-  await page.getByLabel('Item').selectOption({ label: 'Water kit (kit)' })
-  await page.getByRole('button', { name: 'Compare plans' }).click()
-  await expect(page.getByTestId('baseline-coverage')).toContainText('1 / 2')
-  await expect(page.getByTestId('proposed-coverage')).toContainText('2 / 2')
-  await expect(page.getByText('Optimal for this snapshot')).toBeVisible()
-  await page.getByTestId('approve-proposed').click()
-  await expect(page.getByText('Plan approved. Stock is reserved; nothing is delivered yet.')).toBeVisible()
+  // Reserve one kit manually at each depot.
+  for(const [source,site] of [['Phone gateway','Amel depot'],['Web form','Atlas depot']]) {
+    await page.getByRole('link',{name:'Inbox',exact:true}).click()
+    await page.locator('tr',{hasText:source}).getByRole('link').click()
+    await page.locator('table.needs tr',{hasText:'Water kit'}).getByRole('button',{name:'Reserve stock'}).click()
+    const edit=page.locator('tr.edit-row')
+    const value=await edit.locator('option',{hasText:site}).getAttribute('value')
+    await edit.getByLabel('Lot').selectOption(value!)
+    await edit.getByLabel('Quantity').fill('1')
+    await edit.getByRole('button',{name:'Reserve stock'}).click()
+    await expect(page.locator('.reservations')).toContainText(site)
+  }
   await page.getByRole('link', { name: 'Coverage' }).click()
   await expect(page.locator('.stat', { hasText: 'Confirmed deliveries' })).toContainText('0')
 
@@ -108,6 +114,7 @@ test('demo: duplicate gateway event, mixed-language request, joint plan, partial
 
   // ---- Responders record deliveries through their own accounts ------------------------------
   await login(page, 'vol.amel')
+  await page.getByRole('link',{name:'My tasks',exact:true}).first().click()
   await page.getByRole('button', { name: 'Accept' }).click()
   await page.locator('.deliver-row').getByLabel('Quantity').fill('1')
   await page.getByRole('button', { name: 'Confirm delivered quantity' }).click()
@@ -115,6 +122,7 @@ test('demo: duplicate gateway event, mixed-language request, joint plan, partial
   await logout(page)
 
   await login(page, 'vol.atlas')
+  await page.getByRole('link',{name:'My tasks',exact:true}).first().click()
   await page.getByRole('button', { name: 'Accept' }).click()
   const kitRow = page.locator('li', { hasText: 'Water kit' }).locator('.deliver-row')
   await kitRow.getByLabel('Quantity').fill('1')
@@ -146,6 +154,7 @@ test('a coordinator without access to the intake cell sees an empty inbox', asyn
   const offOrigin = trackOrigins(page, baseURL!)
   await page.goto('/')
   await login(page, 'coord.atlas')
+  await page.getByRole('link',{name:'Inbox',exact:true}).click()
   await expect(page.getByText('No requests match these filters.')).toBeVisible()
   expect(offOrigin).toEqual([])
 })

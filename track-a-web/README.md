@@ -1,4 +1,4 @@
-# Track A · Online coordination dashboard
+# وابل · Wabel web platform
 
 **DevFest Algiers 2026 · web application and backend**
 
@@ -43,7 +43,7 @@ python3 -m venv .venv
 .venv/bin/python scripts/local_demo.py
 ```
 
-Open **http://127.0.0.1:8000**. To check the database, visit **http://127.0.0.1:8000/api/v1/health**. Both `status` and `database` should read `ok`. The interface opens in Arabic. For the English demo, choose **English → Staff sign-in** and use `coord` with the local demo password printed by `init_demo.py`. The role table below lists volunteer and admin logins. For a first exercise, submit a synthetic request through **Request help**, then open the coordinator’s **Inbox** and find that request.
+Open **http://127.0.0.1:8000**. To check the database, visit **http://127.0.0.1:8000/api/v1/health**. Both `status` and `database` should read `ok`. The interface opens in Arabic. For the English demo, choose **English → Sign in** and use `coord` with the local demo password printed by `init_demo.py`. The role table below lists volunteer and admin logins. For a first exercise, submit a synthetic request through **Request assistance**, then open the coordinator’s **Inbox** and find that request.
 
 ### Stop and restart
 
@@ -57,7 +57,7 @@ The launcher listens on `127.0.0.1:8000`, uses a private Unix socket for Postgre
 
 ### Disk use
 
-On the Manjaro verification machine, the Python environment used **316 MiB**, frontend dependencies **104 MiB**, the initial project database **44 MiB** and the built site **244 KiB** (about **464 MiB** total). These measurements exclude already-installed system tools and the temporary npm download cache. Database usage grows with activity. No model download or Playwright browser installation is needed for this demo. You can measure the same directories in your checkout.
+To check disk usage for the native demo, run the following from `track-a-web/`.
 
 ```bash
 du -sh .venv web/node_modules web/dist .local-demo
@@ -79,11 +79,18 @@ Open **http://localhost:8000**. The default Compose profile starts the app and P
 | Login | Role |
 |---|---|
 | `coord` | Coordinator for the intake cell, Atlas and Amel |
+| `store.atlas` | Warehouse manager with access to the Atlas depot |
 | `coord.atlas` | Coordinator for Atlas only (scoping demo) |
 | `vol.amel` | Volunteer, School Quarter, verified `delivery` |
 | `vol.atlas` | Volunteer, Hall Quarter, verified `delivery`, `driving` |
 | `vol.new` | Volunteer, unverified skill (eligibility demo) |
 | `admin` | Organization and membership approval, sanitized audit. No access to narratives. |
+
+### Try the workspaces
+
+After sign-in, the header shows your current workspace and association. The selector lists only workspaces available to your account. Use **My contributions** to donate or manage your volunteer activity. A new volunteer application needs approval. An approved member can receive field access from an authorized coordinator. Emergency interventions also require responder authorization and a verified medical, first aid or rescue skill.
+
+To explore the map without sharing your own location, use the browser's developer tools to override geolocation with a test location in the demo environment. From **Request assistance**, select **Emergency SOS**, set the priority and attach the test location. Submit a few requests near each other and sign in as `coord`. Select a marker or a queue entry to see the same case, or open it to review and assign. Reports without coordinates remain in the list. **All my associations** includes the intake cell. Selecting Atlas limits the display to Atlas access.
 
 ### Optional: AI Grid preview
 
@@ -118,14 +125,12 @@ The `llm` service is internal (port not published). Local mode never sends AI Gr
    docker compose exec app python -m app.demo_cli mesh-fixture --gateway gw-B   # result: duplicate
    ```
    Sign in as `coord` → **Inbox** shows **one** incident (source: phone gateway).
-2. **Mixed Darija/French request.** Sign out (or use a private window) → **Request help** → type
+2. **Mixed Darija/French request.** Sign out (or use a private window) → **Request assistance** → type
    `في القاعة نحتاجو un kit d'eau و10 بطانيات`, area *Hall Quarter*. *Review suggested needs*
    (manual fallback without a key) → **Send as written** → receipt reference `CR-XXXXX-XXXXX`.
 3. **Review.** As `coord`, open the school incident: *Edit* the line → item *Water kit* → *Confirm*; review urgency **High** with a reason.
    Open the hall incident: add lines *Water kit ×1* and *Blanket ×10*; review urgency **High**.
-4. **Compare plans.** **Resources and plan** → item *Water kit* → *Compare plans*:
-   nearest-first **1 / 2** vs joint plan **2 / 2** (Amel → school, Atlas → hall), status *Optimal for this snapshot*.
-   *Approve*. **Coverage** still shows **0 deliveries**: approval only reserves stock.
+4. **Reserve stock.** Open the school request. On the *Water kit* line, choose *Reserve stock*, select the Amel depot lot and reserve one kit. Repeat for the hall with one kit from the Atlas depot. **Coverage** still shows zero deliveries until someone records a handover.
 5. **Assign.** School → assign *Nadia (vol.amel)*. Hall → assign *Yacine (vol.atlas)*; on the *Blanket* line *Reserve stock* → Atlas lot, quantity 6.
 6. **Deliver.** Sign in as `vol.amel` → **My tasks** → *Accept* → deliver 1. As `vol.atlas` → *Accept* → deliver 1 kit and 6 blankets.
 7. **Shortfall.** As `coord` → **Coverage**: 2 water kits delivered, **4 blankets outstanding in Hall Quarter**, hall incident still open (resolution is refused while lines are unfulfilled).
@@ -153,7 +158,7 @@ flowchart TD
     Preview -. "LLM_MODE=local" .-> Llama["llama.cpp (internal Compose service)"]
 ```
 
-**Runtime boundary.** The browser only calls its own origin (enforced with `Content-Security-Policy: default-src 'self'`). Fonts are system fonts; translations, scripts and styles are bundled. There are no maps, CDNs, analytics or hosted auth. The FastAPI Swagger UI is disabled because it loads remote assets; the contract is served at `/api/v1/openapi.json` and exported to [protocol/openapi.json](protocol/openapi.json). The only permitted external call is an explicitly enabled AI Grid preview, which sends the request text only: never mesh payloads, stock, assignments or history.
+**Runtime boundary.** The browser only calls its own origin (enforced with `Content-Security-Policy: default-src 'self'`). Fonts, translations, styles, scripts and map data are bundled locally. The coordinator map uses Leaflet with [local geographic data](../design/README.md). Panning and zooming send no coordinates to an external tile provider. The FastAPI Swagger UI is disabled because it loads remote assets; the contract is served at `/api/v1/openapi.json` and exported to [protocol/openapi.json](protocol/openapi.json). The only permitted external call is an explicitly enabled AI Grid preview, which sends the request text only: never mesh payloads, stock, assignments or history.
 
 ## 4. How it works
 
@@ -204,7 +209,7 @@ The native verification on Manjaro built and linted the frontend, served the pub
 
 | Command | What it runs |
 |---|---|
-| `docker compose run --rm app python -m pytest` | 96 backend tests (one is offline-only and skipped here) against a disposable `relief_test` database (the demo database is untouched), using real HTTP routes, Alembic migrations and PostgreSQL |
+| `docker compose run --rm app python -m pytest` | Backend tests (the offline, Android and Chromium tests require separate setup) against a disposable `relief_test` database (the demo database is untouched), using real HTTP routes, Alembic migrations and PostgreSQL |
 | `docker compose -p relief-offline -f docker-compose.yml -f docker-compose.offline.yml run --rm -e EXPECT_OFFLINE=1 app python -m pytest` | Same suite on an internal-only network, plus a guard test proving internet egress fails |
 | `sh scripts/e2e.sh` | Playwright browser test (desktop and mobile) against a disposable stack on port 8001, model off |
 | `docker compose run --rm app python -m app.check_extraction --live --synthetic-only` | **Opt-in** live model smoke test (6 synthetic cases). Run only when you choose to use your key. |

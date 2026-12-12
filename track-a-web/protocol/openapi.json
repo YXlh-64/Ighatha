@@ -240,6 +240,23 @@
         "operationId": "geography_api_v1_geography_get",
         "parameters": [
           {
+            "name": "org_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Org Id"
+            }
+          },
+          {
             "name": "area_id",
             "in": "query",
             "required": false,
@@ -811,6 +828,60 @@
               "type": "string",
               "default": "mine",
               "title": "View"
+            }
+          },
+          {
+            "name": "org_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Org Id"
+            }
+          },
+          {
+            "name": "warehouse_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Warehouse Id"
+            }
+          },
+          {
+            "name": "queue",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "review",
+                    "inspection"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Queue"
             }
           },
           {
@@ -3071,6 +3142,26 @@
         }
       }
     },
+    "/api/v1/impact": {
+      "get": {
+        "tags": [
+          "reference"
+        ],
+        "summary": "Impact",
+        "description": "Only platform totals. No location, individual data or drill-down filters.",
+        "operationId": "impact_api_v1_impact_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/areas": {
       "get": {
         "tags": [
@@ -3344,6 +3435,23 @@
                 }
               ],
               "title": "Owner Org Id"
+            }
+          },
+          {
+            "name": "org_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Org Id"
             }
           },
           {
@@ -4083,6 +4191,23 @@
         "summary": "List Families",
         "operationId": "list_families_api_v1_families_get",
         "parameters": [
+          {
+            "name": "org_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Org Id"
+            }
+          },
           {
             "name": "q",
             "in": "query",
@@ -4911,6 +5036,23 @@
         "summary": "Dashboard",
         "operationId": "dashboard_api_v1_dashboard_summary_get",
         "parameters": [
+          {
+            "name": "org_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Org Id"
+            }
+          },
           {
             "name": "hours",
             "in": "query",
@@ -6051,6 +6193,31 @@
       },
       "IntakeIn": {
         "properties": {
+          "type": {
+            "type": "string",
+            "enum": [
+              "AID",
+              "SOS"
+            ],
+            "title": "Type",
+            "default": "AID"
+          },
+          "severity": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "critical",
+                  "high",
+                  "normal"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Severity"
+          },
           "submission_id": {
             "type": "string",
             "format": "uuid",
@@ -6451,6 +6618,41 @@
             "type": "array",
             "title": "Coordinator Orgs"
           },
+          "warehouse_orgs": {
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "type": "array",
+            "title": "Warehouse Orgs"
+          },
+          "warehouse_ids": {
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "type": "array",
+            "title": "Warehouse Ids"
+          },
+          "volunteer_org_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Volunteer Org Id"
+          },
+          "responder_skills": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Responder Skills"
+          },
           "volunteer_id": {
             "anyOf": [
               {
@@ -6477,6 +6679,10 @@
           "field_orgs",
           "volunteer_status",
           "coordinator_orgs",
+          "warehouse_orgs",
+          "warehouse_ids",
+          "volunteer_org_id",
+          "responder_skills",
           "volunteer_id",
           "csrf_token"
         ],
@@ -7663,6 +7869,7 @@
               "complete",
               "request_reassignment",
               "progress",
+              "arrive",
               "fail"
             ],
             "title": "Action"

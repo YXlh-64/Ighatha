@@ -8,6 +8,7 @@ test('mobile RTL request form and inbox', async ({ page, baseURL }) => {
   await page.evaluate(() => localStorage.setItem('lang', 'ar'))
   await page.reload()
   await expect(page.locator('html')).toHaveAttribute('dir', 'rtl')
+  await page.locator('.hero-actions a').first().click()
   await expect(page.getByRole('heading', { name: 'طلب مساعدة' })).toBeVisible()
   const textarea = page.getByLabel('ماذا تحتاج؟')
   await textarea.fill('Il nous faut 2 couvertures stp')
@@ -30,6 +31,10 @@ test('mobile RTL request form and inbox', async ({ page, baseURL }) => {
   // Coordinator inbox renders as cards on a narrow screen.
   await page.evaluate(() => localStorage.setItem('lang', 'en'))
   await login(page, 'coord')
+  await expect(page.locator('.request-map')).toBeVisible()
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(page.viewportSize()!.width)
+  await page.getByRole('button',{name:'Menu',exact:true}).click()
+  await page.getByRole('link',{name:'Inbox',exact:true}).click()
   await expect(page.locator('table.inbox thead')).toBeHidden()
   await expect(page.locator('table.inbox tbody tr').first()).toBeVisible()
   const overflow2 = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)

@@ -1,5 +1,6 @@
 @import './tokens.css';
-/* Bundled styles only: system fonts, no remote assets. Logical properties keep RTL and LTR correct. */
+@import '@fontsource-variable/dm-sans';
+@import '@fontsource-variable/noto-sans-arabic';
 :root {
   --card: #fff;
   --brand-ink: #fff;
@@ -7,7 +8,7 @@
   --err-bg: #fde8e8;
   --ok-bg: #e5f5ec;
   --info-bg: #e8f0fb;
-  font-family: system-ui, 'Segoe UI', Tahoma, 'Noto Sans Arabic', 'Noto Sans', Arial, sans-serif;
+  font-family: 'DM Sans Variable', 'Noto Sans Arabic Variable', system-ui, 'Segoe UI', Tahoma, 'Noto Sans Arabic', 'Noto Sans', Arial, sans-serif;
   color: var(--ink);
   background: var(--bg);
   line-height: 1.5;
@@ -29,14 +30,6 @@ a { color: var(--brand); }
 .skip:focus { inset-inline-start: 0.5rem; top: 0.5rem; background: #fff; padding: 0.5rem; z-index: 10; }
 :focus-visible { outline: 3px solid #f2a900; outline-offset: 2px; }
 
-.topbar { display: flex; flex-wrap: wrap; align-items: center; gap: 0.75rem 1.25rem; padding: 0.6rem 1rem; background: var(--brand); color: var(--brand-ink); }
-.topbar a { color: var(--brand-ink); text-decoration: none; }
-.topbar nav { display: flex; flex-wrap: wrap; gap: 0.25rem 1rem; flex: 1; }
-.topbar nav a { padding: 0.25rem 0.1rem; border-bottom: 2px solid transparent; }
-.topbar nav a[aria-current='page'] { border-bottom-color: #fff; font-weight: 600; }
-.brand { font-weight: 700; font-size: 1.1rem; }
-.topbar button.secondary { color: var(--brand-ink); border-color: rgba(255, 255, 255, 0.6); background: transparent; }
-.demo-banner { background: #fff8d6; color: #6b5300; text-align: center; font-size: 0.8rem; padding: 0.15rem; }
 main { padding: 1rem; max-width: 1200px; margin: 0 auto; }
 main:focus { outline: none; }
 
@@ -126,11 +119,6 @@ dl.meta dd { margin: 0; }
 .volunteers li { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 0.5rem; padding: 0.4rem 0; border-bottom: 1px solid var(--line); }
 .volunteers li.ineligible { color: var(--muted); }
 
-.compare { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 1rem; margin: 0.75rem 0; }
-.plan-col { border: 1px solid var(--line); border-radius: var(--radius); padding: 0.75rem; }
-.plan-col.highlight { border: 2px solid var(--brand); background: #f3faf7; }
-.plan-lines { padding-inline-start: 1.1rem; }
-
 .stats { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 0.75rem; margin-bottom: 1rem; }
 .stat { display: flex; flex-direction: column; background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); padding: 0.75rem; text-decoration: none; color: inherit; }
 a.stat:hover { border-color: var(--brand); }
@@ -148,14 +136,4 @@ a.stat:hover { border-color: var(--brand); }
   table.inbox td { display: grid; grid-template-columns: minmax(5rem, 32%) minmax(0, 1fr); gap: 0.25rem 0.5rem; border: 0; padding: 0.3rem 0.6rem; }
   table.inbox td::before { content: attr(data-label); font-weight: 600; color: var(--muted); grid-column: 1; grid-row: 1; }
   table.inbox td > * { grid-column: 2; }
-  .topbar nav { order: 3; flex-basis: 100%; }
 }
-
-button, .topbar nav a { min-height: var(--touch); }
-.topbar nav a { display: inline-flex; align-items: center; }
-
-body { font-size: var(--type-body); }
-h1 { font-size: var(--type-title); }
-h2 { font-size: var(--type-section); }
-.small { font-size: var(--type-caption); }
-.card { padding: var(--spacing-medium); }

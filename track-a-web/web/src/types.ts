@@ -8,6 +8,10 @@ export interface Me {
   display_name: string
   roles: string[]
   field_orgs: string[]
+  warehouse_orgs: string[]
+  warehouse_ids: string[]
+  volunteer_org_id: string | null
+  responder_skills: string[]
   volunteer_status: string | null
   coordinator_orgs: string[]
   volunteer_id: string | null
@@ -217,44 +221,12 @@ export interface WarehouseRow {
   lots: LotRow[]
 }
 
-export interface PlanLine {
-  need_id: string
-  incident_id: string
-  public_ref: string
-  label: string
-  area: { name: string; name_ar: string } | null
-  warehouse: string
-  warehouse_id: string
-  org: string
-  unit: string
-  quantity: number
-}
-
-export interface PlanSide {
-  lines: PlanLine[]
-  units_planned: number
-  units_open: number
-  needs_fully_planned: number
-  needs_total: number
-  uncovered: { need_id: string; public_ref: string; label: string; area: { name: string; name_ar: string } | null; demand: number; planned: number; shortage: number; reason: string }[]
-  chosen?: string
-}
-
-export interface PlanView {
-  plan_id: string
-  version: number
-  expires_at: string
-  status: string
-  solution_status: string
-  elapsed_ms: number
-  item: { id: string; code: string; name: string; name_ar: string; unit: string }
-  baseline: PlanSide
-  proposed: PlanSide
-  excluded: { need_id: string; incident_id: string; public_ref: string; label: string; reason: string }[]
-  warehouses: { id: string; name: string; org: string; supply: number }[]
-}
-
 export interface MyTask {
+  authorized_response:boolean
+  accepted_at:string|null
+  started_at:string|null
+  completed_at:string|null
+  arrived_at:string|null
   id: string
   state: string
   role: string

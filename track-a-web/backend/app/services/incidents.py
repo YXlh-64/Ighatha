@@ -109,8 +109,12 @@ def _add_need_lines(
 
 
 def create_web_request(db: Session, data: IntakeIn) -> dict[str, Any]:
-    """Persist one WEB/AID incident with zero or more requester-confirmed lines, exactly once."""
-    digest = payload_digest(data.model_dump(mode="json", exclude={"submission_id"}))
+    """Keep the original digest for requests submitted before web SOS was available."""
+    payload = data.model_dump(mode="json", exclude={"submission_id"})
+    if data.type == "AID" and data.severity is None:
+        payload.pop("type")
+        payload.pop("severity")
+    digest = payload_digest(payload)
     existing = db.execute(
         select(Incident).where(Incident.submission_id == data.submission_id)
     ).scalar_one_or_none()
@@ -125,7 +129,9 @@ def create_web_request(db: Session, data: IntakeIn) -> dict[str, Any]:
     incident = Incident(
         public_ref=public_ref(),
         source="WEB",
-        type="AID",
+        type=data.type,
+        reported_severity=data.severity,
+        fix_at=now if loc and loc.lat is not None and loc.lon is not None else None,
         intake_org_id=org.id,
         area_id=loc.area_id if loc else None,
         landmark=loc.landmark if loc else None,

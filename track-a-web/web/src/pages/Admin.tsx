@@ -31,34 +31,40 @@ export default function Admin({userId}:{userId:string}) {
   const accounts = useLoad((s) => api.get<Account[]>('/admin/accounts', undefined, s), [])
   const audit = useLoad((s) => api.get<Page<AuditRow>>('/admin/audit', { limit: 50 }, s), [])
   const [err, setErr] = useState<unknown>(null)
+  const [search,setSearch]=useState('')
   const [name,setName]=useState(''), [reason,setReason]=useState('')
   const act = async (path: string, reload: () => void, data?: object) => {
     try {
       await api.post(path,data)
       setErr(null)
       reload()
+      overview.reload()
+      audit.reload()
     } catch (e) {
       setErr(e)
     }
   }
 
   return (
-    <section>
+    <section className="administration">
       <h1>{t('admin.title')}</h1>
       <ErrorBox error={err||orgs.error||accounts.error||overview.error||audit.error} />
-      {overview.data && <div className="card row">{Object.entries(overview.data).map(([k,v])=><span key={k}>{t('admin.'+k)} <b>{v}</b></span>)}</div>}
+      {overview.data && <div className="metrics admin-metrics">{Object.entries(overview.data).map(([k,v])=><span key={k}>{t('admin.'+k)} <b>{v}</b></span>)}</div>}
       <div className="cols">
         <div className="card">
-          <h2>{t('admin.orgs')}</h2>
+          <h2>{t('space.group')}</h2>
+          {orgs.data && !orgs.data.some(o=>o.status==='pending') && <p className="muted">{t('space.noApplications')}</p>}
+          <details><summary>{t('org.register')}</summary>
           <form onSubmit={e=>{e.preventDefault();void act('/organizations',()=>{orgs.reload();setName('')},{name})}}>
             <Field label={t('org.name')}><input required maxLength={120} value={name} onChange={e=>setName(e.target.value)}/></Field>
-            <button>{t('org.register')}</button></form>
+            <button>{t('org.register')}</button></form></details>
           <Field label={t('org.why')}><input value={reason} onChange={e=>setReason(e.target.value)} maxLength={300}/></Field>
           {!orgs.data && <Loading />}
           <ul>
-            {(orgs.data ?? []).map((o) => (
+            {[...(orgs.data ?? [])].sort((a,b)=>Number(b.status==='pending')-Number(a.status==='pending')).map((o) => (
               <li key={o.id} className="row spread">
-                <span>{o.name} · {t('org.'+o.status,o.status)}</span>
+                <bdi>{o.name}</bdi>
+                {!o.approved && <span className="badge">{t('org.'+o.status,t('admin.'+o.status,o.status))}</span>}
                 {o.approved ? (
                   <><span className="badge state-resolved">{t('admin.approved')}</span>
                   {!o.is_default_intake && <button className="danger" disabled={!reason.trim()} onClick={()=>{
@@ -67,7 +73,7 @@ export default function Admin({userId}:{userId:string}) {
                 ) : (
                   <>{o.status==='pending' && <button className="danger" disabled={!reason.trim()} onClick={()=>{
                     if(window.confirm(t('perm.confirm'))) void act(`/admin/organizations/${o.id}/reject`,orgs.reload,{reason})
-                  }}>{t('con.reject')}</button>}<button type="button" onClick={() => act(`/admin/organizations/${o.id}/approve`, orgs.reload)}>
+                  }}>{t('org.reject')}</button>}<button type="button" onClick={() => {if(window.confirm(t('org.approve')+' '+o.name)) void act(`/admin/organizations/${o.id}/approve`, orgs.reload)}}>
                     {t('admin.approve')}
                   </button></>
                 )}
@@ -77,19 +83,20 @@ export default function Admin({userId}:{userId:string}) {
         </div>
         <div className="card">
           <h2>{t('admin.accounts')}</h2>
+          <Field label={t('admin.find')}><input type="search" dir="auto" value={search} onChange={e=>setSearch(e.target.value)}/></Field>
           <ul>
-            {(accounts.data ?? []).map((a) => (
+            {(accounts.data ?? []).filter(a=>(a.display_name+' '+a.login).toLowerCase().includes(search.trim().toLowerCase())).map((a) => (
               <li key={a.id}>
-                <Id>{a.login}</Id> · {a.display_name} {a.is_admin && <span className="badge">admin</span>}
+                <Id>{a.login}</Id> · {a.display_name} {a.is_admin && <span className="badge">{t('admin.role')}</span>}
                 {a.id!==userId && <AccountControls key={a.status+String(a.is_admin)} account={a} orgs={orgs.data??[]} reload={accounts.reload}/>}
                 <ul className="small">
                   {a.memberships.map((m) => (
                     <li key={m.id}>
-                      {m.org} · {m.role} ·{' '}
-                      {m.status === 'approved' ? (
-                        t('admin.approved')
+                      <bdi>{m.org}</bdi> · {t('perm.'+m.role,m.role)} ·{' '}
+                      {m.status === 'approved' || m.status==='revoked' ? (
+                        t('admin.'+m.status)
                       ) : (
-                        <button type="button" className="link" onClick={() => act(`/admin/memberships/${m.id}/approve`, accounts.reload)}>
+                        <button type="button" className="link" onClick={() => {if(window.confirm(t('perm.confirm'))) void act(`/admin/memberships/${m.id}/approve`, accounts.reload)}}>
                           {t('admin.approve')}
                         </button>
                       )}
