@@ -1,158 +1,801 @@
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
+import {
+  ArrowRight,
+  Calendar,
+  CheckCircle2,
+  ClipboardList,
+  HandHeart,
+  History,
+  MapPin,
+  PackageOpen,
+  PackagePlus,
+  Plus,
+  Trash2,
+  Truck,
+} from 'lucide-react'
 import { api, newId } from '../api'
 import { Empty, ErrorBox, Field, Loading, useLoad } from '../components'
 import { useI18n } from '../i18n'
-import type { Item, Me, Org, MyTask } from '../types'
+import type { Item, Me, MyTask, Org } from '../types'
 
-type Line = {id:string; name:string; name_ar:string; unit:string; condition:string; batch:string; expires_at:string|null; offered:number; received:number; accepted:number}
-type Offer = {id:string; org_id:string; status:string; version:number; method:string; location:string; availability:string; notes:string; items:Line[]; actions:string[]; history:{status:string; at:string; note:string}[]}
-type Site = {id:string; name:string}
+type Line = {
+  id: string
+  name: string
+  name_ar: string
+  unit: string
+  condition: string
+  batch: string
+  expires_at: string | null
+  offered: number
+  received: number
+  accepted: number
+}
+type Offer = {
+  id: string
+  org_id: string
+  status: string
+  version: number
+  method: string
+  location: string
+  availability: string
+  notes: string
+  items: Line[]
+  actions: string[]
+  history: { status: string; at: string; note: string }[]
+}
+type Site = { id: string; name: string }
+type PersonalTab = 'donate' | 'history' | 'volunteer'
 
 // Keep the same key when the response is lost and the operator retries the same form.
 function useSubmission() {
-  const pending = useRef({signature:'', key:''})
-  const [busy,setBusy] = useState(false), [error,setError] = useState<unknown>()
-  async function post(path:string, body:object, done:()=>void|Promise<void>) {
+  const pending = useRef({ signature: '', key: '' })
+  const [busy, setBusy] = useState(false),
+    [error, setError] = useState<unknown>()
+  async function post(path: string, body: object, done: () => void | Promise<void>) {
     if (busy) return
-    const signature = JSON.stringify([path,body])
-    if (signature !== pending.current.signature) pending.current = {signature,key:newId()}
-    setError(null); setBusy(true)
+    const signature = JSON.stringify([path, body])
+    if (signature !== pending.current.signature) pending.current = { signature, key: newId() }
+    setError(null)
+    setBusy(true)
     try {
-      await api.post(path,body,{idempotencyKey:pending.current.key})
-      await done(); pending.current.signature=''
-    } catch (e) {setError(e)} finally {setBusy(false)}
+      await api.post(path, body, { idempotencyKey: pending.current.key })
+      await done()
+      pending.current.signature = ''
+    } catch (e) {
+      setError(e)
+    } finally {
+      setBusy(false)
+    }
   }
-  return {post,busy,error}
+  return { post, busy, error }
 }
 
 export function AssociationApplication() {
-  const {t}=useI18n()
-  const registration=useSubmission()
-  const [submitted,setSubmitted]=useState(false)
-  return <section className="card narrow">
-    <span className="kicker">{t('space.group')}</span>
-    <h1>{t('org.register')}</h1>
-    <p>{t('org.instructions')}</p>
-    {submitted ? <p role="status" className="alert alert-ok">{t('org.pending')}</p> :
-      <form onSubmit={e=>{
-        e.preventDefault()
-        const name=new FormData(e.currentTarget).get('name')
-        void registration.post('/organization-applications',{name},()=>setSubmitted(true))
-      }}>
-        <Field label={t('org.name')}><input dir="auto" required name="name" maxLength={120}/></Field>
-        <button disabled={registration.busy}>{t('con.applyOrg')}</button>
-      </form>}
-    <ErrorBox error={registration.error}/>
-  </section>
+  const { t } = useI18n()
+  const registration = useSubmission()
+  const [submitted, setSubmitted] = useState(false)
+  return (
+    <section className="card narrow">
+      <span className="kicker">{t('space.group')}</span>
+      <h1>{t('org.register')}</h1>
+      <p>{t('org.instructions')}</p>
+      {submitted ? (
+        <p role="status" className="alert alert-ok">
+          {t('org.pending')}
+        </p>
+      ) : (
+        <form
+          onSubmit={(e) => {
+            e.preventDefault()
+            const name = new FormData(e.currentTarget).get('name')
+            void registration.post('/organization-applications', { name }, () => setSubmitted(true))
+          }}
+        >
+          <Field label={t('org.name')}>
+            <input dir="auto" required name="name" maxLength={120} />
+          </Field>
+          <button disabled={registration.busy}>{t('con.applyOrg')}</button>
+        </form>
+      )}
+      <ErrorBox error={registration.error} />
+    </section>
+  )
 }
 
-type Props = {me:Me; onUpdate:(me:Me)=>void; personal:boolean; org:string; params:URLSearchParams}
+function initialTab(section: string | null): PersonalTab {
+  if (section === 'donations') return 'history'
+  if (section === 'volunteer') return 'volunteer'
+  return 'donate'
+}
 
-export default function Contributions({me,onUpdate,personal,org,params}:Props) {
-  const {t} = useI18n()
-  const [offset,setOffset] = useState(0)
-  const [association,setAssociation] = useState('')
-  const [queue,setQueue] = useState(params.get('queue')??'')
-  const site=params.get('site')
-  const orgs=useLoad(s=>api.get<Org[]>('/organizations',undefined,s),[])
-  const tasks=useLoad(s=>personal && me.volunteer_id ? api.get<MyTask[]>('/tasks',undefined,s) : Promise.resolve([]),[personal,me.volunteer_id])
-  const list=useLoad(s=>api.get<{items:Offer[];total:number}>('/donations',
-    personal?{view:'mine',offset}:{view:'incoming',offset,org_id:org,warehouse_id:site,queue},s),[personal,org,queue,offset,site])
-  const join=useSubmission()
-  const active=tasks.data?.filter(task=>['accepted','assigned','in_progress','reassign_requested'].includes(task.state))
-  return <section>
-    {personal && <div className="welcome pattern">
-      <span className="kicker">{t('space.hi')} <bdi>{me.display_name}</bdi></span>
-      <h1>{t('con.title')}</h1>
-      {me.volunteer_status && <a className="btn" href="#/tasks">{t(me.volunteer_id?'nav.tasks':'vol.profile')}
-        {me.volunteer_id && active && ' · '+active.length}</a>}
-    </div>}
-    {!personal && <h1>{t('con.incoming')}</h1>}
-    <ErrorBox error={tasks.error} onRetry={tasks.reload}/>
-    {personal && !me.volunteer_status && <details className="card"><summary>{t('con.volunteer')}</summary>
-      <p>{t('site.volunteerBody')}</p>
-      <form onSubmit={e=>{e.preventDefault();void join.post('/organizations/'+association+'/volunteer',{},async()=>onUpdate(await api.get<Me>('/auth/me')))}}>
-        <Field label={t('admin.orgs')}><select required value={association} onChange={e=>setAssociation(e.target.value)}><option value="">—</option>
-          {orgs.data?.filter(o=>o.approved).map(o=><option key={o.id} value={o.id}>{o.name}</option>)}</select></Field>
-        <button disabled={join.busy}>{t('con.apply')}</button></form><ErrorBox error={join.error}/></details>}
-    {personal && <OfferForm expanded={list.data?.total===0} orgs={orgs.data??[]} onSaved={()=>{setOffset(0);void list.reload()}}/>}
-    <div className="page-head">
-      <h2 id="donations">{t('con.history')}</h2>
-      {!personal && <Field label={t('con.view')}><select value={queue} onChange={e=>{setQueue(e.target.value);setOffset(0)}}>
-        <option value="">{t('inbox.filter.all')}</option>
-        {me.coordinator_orgs.length>0 && <option value="review">{t('space.review')}</option>}
-        <option value="inspection">{t('space.inspection')}</option>
-      </select></Field>}
+type Props = { me: Me; onUpdate: (me: Me) => void; personal: boolean; org: string; params: URLSearchParams }
+
+export default function Contributions({ me, onUpdate, personal, org, params }: Props) {
+  const { t } = useI18n()
+  const [tab, setTab] = useState<PersonalTab>(() => initialTab(params.get('section')))
+  const [offset, setOffset] = useState(0)
+  const [association, setAssociation] = useState('')
+  const [queue, setQueue] = useState(params.get('queue') ?? '')
+  const site = params.get('site')
+
+  useEffect(() => {
+    const sec = params.get('section')
+    if (sec) setTab(initialTab(sec))
+  }, [params])
+
+  const orgs = useLoad((s) => api.get<Org[]>('/organizations', undefined, s), [])
+  const tasks = useLoad(
+    (s) => (personal && me.volunteer_id ? api.get<MyTask[]>('/tasks', undefined, s) : Promise.resolve([])),
+    [personal, me.volunteer_id],
+  )
+  const list = useLoad(
+    (s) =>
+      api.get<{ items: Offer[]; total: number }>(
+        '/donations',
+        personal ? { view: 'mine', offset } : { view: 'incoming', offset, org_id: org, warehouse_id: site, queue },
+        s,
+      ),
+    [personal, org, queue, offset, site],
+  )
+  const join = useSubmission()
+  const active = tasks.data?.filter((task) =>
+    ['accepted', 'assigned', 'in_progress', 'reassign_requested'].includes(task.state),
+  )
+
+  if (!personal) {
+    return (
+      <section className="con-page crd-root">
+        <header className="page-head crd-page-head">
+          <div className="adm-page-head-text">
+            <h1>{t('con.incoming')}</h1>
+          </div>
+          <div className="crd-tabs" role="tablist" aria-label={t('con.view')}>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={queue === ''}
+              className={`crd-tab ${queue === '' ? 'is-active' : ''}`}
+              onClick={() => {
+                setQueue('')
+                setOffset(0)
+              }}
+            >
+              {t('inbox.filter.all')}
+            </button>
+            {me.coordinator_orgs.length > 0 && (
+              <button
+                type="button"
+                role="tab"
+                aria-selected={queue === 'review'}
+                className={`crd-tab ${queue === 'review' ? 'is-active' : ''}`}
+                onClick={() => {
+                  setQueue('review')
+                  setOffset(0)
+                }}
+              >
+                {t('space.review')}
+              </button>
+            )}
+            <button
+              type="button"
+              role="tab"
+              aria-selected={queue === 'inspection'}
+              className={`crd-tab ${queue === 'inspection' ? 'is-active' : ''}`}
+              onClick={() => {
+                setQueue('inspection')
+                setOffset(0)
+              }}
+            >
+              {t('space.inspection')}
+            </button>
+          </div>
+        </header>
+        <ErrorBox
+          error={list.error || orgs.error}
+          onRetry={() => {
+            list.reload()
+            orgs.reload()
+          }}
+        />
+        {list.loading && <Loading />}
+        {list.data?.items.length === 0 && (
+          <div className="adm-panel">
+            <Empty text={t('space.noQueue')} />
+          </div>
+        )}
+        <div className="con-offers">
+          {!list.error &&
+            list.data?.items.map((o) => (
+              <OfferCard
+                key={o.id + o.version}
+                offer={o}
+                org={orgs.data?.find((x) => x.id === o.org_id)?.name ?? ''}
+                reload={list.reload}
+              />
+            ))}
+        </div>
+        {!!list.data && list.data.total > 20 && (
+          <div className="row crd-pager">
+            <button
+              type="button"
+              className="adm-btn adm-btn-secondary adm-btn-sm"
+              disabled={!offset}
+              onClick={() => setOffset(offset - 20)}
+            >
+              {t('stock.prev')}
+            </button>
+            <button
+              type="button"
+              className="adm-btn adm-btn-secondary adm-btn-sm"
+              disabled={offset + 20 >= list.data.total}
+              onClick={() => setOffset(offset + 20)}
+            >
+              {t('stock.next')}
+            </button>
+          </div>
+        )}
+      </section>
+    )
+  }
+
+  const totalOffers = list.data?.total ?? 0
+
+  return (
+    <section className="con-page">
+      <header className="con-hero">
+        <div className="con-hero-text">
+          <span className="con-kicker">
+            {t('space.hi')} <bdi>{me.display_name}</bdi>
+          </span>
+          <h1>{t('space.personal')}</h1>
+          <p>{t('con.ui.subtitle')}</p>
+        </div>
+        {me.volunteer_status && (
+          <a className="con-quick-link" href="#/tasks">
+            <ClipboardList size={16} aria-hidden="true" />
+            <span>
+              {t(me.volunteer_id ? 'nav.tasks' : 'vol.profile')}
+              {me.volunteer_id && active ? ` · ${active.length}` : ''}
+            </span>
+            <ArrowRight size={14} className="forward" aria-hidden="true" />
+          </a>
+        )}
+      </header>
+
+      <div className="con-tabs" role="tablist" aria-label={t('con.mode')}>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={tab === 'donate'}
+          className={`con-tab ${tab === 'donate' ? 'is-active' : ''}`}
+          onClick={() => setTab('donate')}
+        >
+          <PackagePlus size={18} aria-hidden="true" />
+          <span className="con-tab-text">
+            <strong>{t('con.donate')}</strong>
+            <small>{t('con.ui.donateHint')}</small>
+          </span>
+        </button>
+
+        <button
+          type="button"
+          role="tab"
+          aria-selected={tab === 'history'}
+          className={`con-tab ${tab === 'history' ? 'is-active' : ''}`}
+          onClick={() => setTab('history')}
+        >
+          <History size={18} aria-hidden="true" />
+          <span className="con-tab-text">
+            <strong>
+              {t('con.history')}
+              {list.data && <span className="con-tab-count">{totalOffers}</span>}
+            </strong>
+            <small>{t('con.ui.historyHint')}</small>
+          </span>
+        </button>
+
+        <button
+          type="button"
+          role="tab"
+          aria-selected={tab === 'volunteer'}
+          className={`con-tab ${tab === 'volunteer' ? 'is-active' : ''}`}
+          onClick={() => setTab('volunteer')}
+        >
+          <HandHeart size={18} aria-hidden="true" />
+          <span className="con-tab-text">
+            <strong>{t('con.volunteer')}</strong>
+            <small>
+              {me.volunteer_status
+                ? t(me.volunteer_id ? 'admin.approved' : 'admin.pending')
+                : t('con.ui.volunteerHint')}
+            </small>
+          </span>
+        </button>
+      </div>
+
+      <ErrorBox error={tasks.error} onRetry={tasks.reload} />
+
+      {tab === 'donate' && (
+        <div className="con-panel" role="tabpanel" id="offer">
+          <OfferForm
+            orgs={orgs.data ?? []}
+            onSaved={() => {
+              setOffset(0)
+              void list.reload()
+            }}
+            onViewHistory={() => setTab('history')}
+          />
+        </div>
+      )}
+
+      {tab === 'history' && (
+        <div className="con-panel" role="tabpanel" id="donations">
+          <div className="con-section-head">
+            <div>
+              <h2>{t('con.history')}</h2>
+              <p>{t('con.ui.historyDesc')}</p>
+            </div>
+            <button type="button" className="con-btn-secondary" onClick={() => setTab('donate')}>
+              <Plus size={15} aria-hidden="true" />
+              {t('con.donate')}
+            </button>
+          </div>
+          <ErrorBox
+            error={list.error || orgs.error}
+            onRetry={() => {
+              list.reload()
+              orgs.reload()
+            }}
+          />
+          {list.loading && !list.data && <Loading />}
+          {list.data?.items.length === 0 && (
+            <div className="con-empty">
+              <PackageOpen size={28} aria-hidden="true" />
+              <h3>{t('con.ui.noDonationsTitle')}</h3>
+              <p>{t('space.noOffers')}</p>
+              <button type="button" className="con-btn-primary" onClick={() => setTab('donate')}>
+                <PackagePlus size={16} aria-hidden="true" />
+                {t('con.donate')}
+              </button>
+            </div>
+          )}
+          <div className="con-offers">
+            {!list.error &&
+              list.data?.items.map((o) => (
+                <OfferCard
+                  key={o.id + o.version}
+                  offer={o}
+                  org={orgs.data?.find((x) => x.id === o.org_id)?.name ?? ''}
+                  reload={list.reload}
+                />
+              ))}
+          </div>
+          {!!list.data && list.data.total > 20 && (
+            <div className="con-pager">
+              <button
+                type="button"
+                className="con-btn-secondary"
+                disabled={!offset}
+                onClick={() => setOffset(offset - 20)}
+              >
+                {t('stock.prev')}
+              </button>
+              <button
+                type="button"
+                className="con-btn-secondary"
+                disabled={offset + 20 >= list.data.total}
+                onClick={() => setOffset(offset + 20)}
+              >
+                {t('stock.next')}
+              </button>
+            </div>
+          )}
+        </div>
+      )}
+
+      {tab === 'volunteer' && (
+        <div className="con-panel" role="tabpanel" id="volunteer">
+          {!me.volunteer_status ? (
+            <div className="con-volunteer-box">
+              <div className="con-section-head">
+                <div>
+                  <h2>{t('con.volunteer')}</h2>
+                  <p>{t('site.volunteerBody')}</p>
+                </div>
+              </div>
+              <form
+                className="con-form"
+                onSubmit={(e) => {
+                  e.preventDefault()
+                  void join.post('/organizations/' + association + '/volunteer', {}, async () =>
+                    onUpdate(await api.get<Me>('/auth/me')),
+                  )
+                }}
+              >
+                <Field label={t('admin.orgs')}>
+                  <select required value={association} onChange={(e) => setAssociation(e.target.value)}>
+                    <option value="">—</option>
+                    {orgs.data
+                      ?.filter((o) => o.approved)
+                      .map((o) => (
+                        <option key={o.id} value={o.id}>
+                          {o.name}
+                        </option>
+                      ))}
+                  </select>
+                </Field>
+                <ErrorBox error={join.error} />
+                <div>
+                  <button type="submit" className="con-btn-primary" disabled={join.busy || !association}>
+                    <HandHeart size={16} aria-hidden="true" />
+                    {join.busy ? t('common.loading') : t('con.apply')}
+                  </button>
+                </div>
+              </form>
+            </div>
+          ) : (
+            <div className="con-volunteer-box">
+              <div className="con-section-head">
+                <div>
+                  <h2>{t('con.volunteer')}</h2>
+                  <p>
+                    {me.volunteer_id ? t('con.ui.volunteerApprovedDesc') : t('con.ui.volunteerPendingDesc')}
+                  </p>
+                </div>
+                <span className={`con-status-pill ${me.volunteer_id ? 'tone-ok' : 'tone-warn'}`}>
+                  {t(me.volunteer_id ? 'admin.approved' : 'admin.pending')}
+                </span>
+              </div>
+              <div className="con-volunteer-actions">
+                <a className="con-btn-primary" href="#/tasks">
+                  <ClipboardList size={16} aria-hidden="true" />
+                  {t(me.volunteer_id ? 'nav.tasks' : 'vol.profile')}
+                  {me.volunteer_id && active ? ` (${active.length})` : ''}
+                </a>
+              </div>
+            </div>
+          )}
+        </div>
+      )}
+    </section>
+  )
+}
+
+function OfferForm({
+  orgs,
+  onSaved,
+  onViewHistory,
+}: {
+  orgs: Org[]
+  onSaved: () => void
+  onViewHistory: () => void
+}) {
+  const { t, lang } = useI18n()
+  const products = useLoad((s) => api.get<Item[]>('/items', undefined, s), [])
+  const [rows, setRows] = useState([newId()]),
+    [saved, setSaved] = useState(false)
+  const submit = useSubmission()
+  return (
+    <div className="con-offer-wrap">
+      <div className="con-section-head">
+        <div>
+          <h2>{t('con.donate')}</h2>
+          <p>{t('con.ui.donateDesc')}</p>
+        </div>
+      </div>
+
+      {saved && (
+        <div className="con-success-banner" role="status">
+          <CheckCircle2 size={18} aria-hidden="true" />
+          <span>{t('con.SUBMITTED')}</span>
+          <button type="button" className="con-btn-secondary" onClick={onViewHistory}>
+            {t('con.history')}
+            <ArrowRight size={14} className="forward" aria-hidden="true" />
+          </button>
+        </div>
+      )}
+
+      <form
+        className="con-form"
+        onChange={() => setSaved(false)}
+        onSubmit={(e) => {
+          e.preventDefault()
+          const form = e.currentTarget,
+            data = new FormData(form)
+          const items = rows.map((id) => ({
+            item_id: data.get(id + 'item'),
+            quantity: Number(data.get(id + 'qty')),
+            condition: data.get(id + 'condition'),
+            batch: data.get(id + 'batch'),
+            expires_at: data.get(id + 'expiry')
+              ? new Date(String(data.get(id + 'expiry')) + 'T00:00:00Z').toISOString()
+              : null,
+          }))
+          void submit.post(
+            '/donations',
+            {
+              org_id: data.get('org') || null,
+              method: data.get('method'),
+              location: data.get('location'),
+              availability: data.get('availability'),
+              notes: data.get('notes'),
+              items,
+            },
+            () => {
+              form.reset()
+              setRows([newId()])
+              setSaved(true)
+              onSaved()
+            },
+          )
+        }}
+      >
+        <div className="con-items-list">
+          {rows.map((id, i) => (
+            <fieldset key={id} className="con-item-card">
+              <div className="con-item-head">
+                <legend>
+                  {t('con.product')} #{i + 1}
+                </legend>
+                {rows.length > 1 && (
+                  <button
+                    className="con-remove-btn"
+                    type="button"
+                    onClick={() => setRows(rows.filter((r) => r !== id))}
+                  >
+                    <Trash2 size={14} aria-hidden="true" />
+                    {t('con.remove')}
+                  </button>
+                )}
+              </div>
+              <div className="con-grid-2">
+                <Field label={t('con.product')}>
+                  <select name={id + 'item'} required defaultValue="">
+                    <option value="">—</option>
+                    {products.data?.map((p) => (
+                      <option key={p.id} value={p.id}>
+                        {lang === 'ar' ? p.name_ar || p.name : p.name} · {t('unit.' + p.unit, p.unit)}
+                      </option>
+                    ))}
+                  </select>
+                </Field>
+                <Field label={t('req.qty')}>
+                  <input type="number" name={id + 'qty'} min={1} max={1000000} required />
+                </Field>
+              </div>
+              <div className="con-grid-3">
+                <Field label={t('con.condition')}>
+                  <select name={id + 'condition'}>
+                    {['new', 'used_good', 'damaged'].map((v) => (
+                      <option value={v} key={v}>
+                        {t('con.' + v)}
+                      </option>
+                    ))}
+                  </select>
+                </Field>
+                <Field label={t('con.expiry')}>
+                  <input type="date" name={id + 'expiry'} />
+                </Field>
+                <Field label={t('con.batch')}>
+                  <input name={id + 'batch'} maxLength={80} />
+                </Field>
+              </div>
+            </fieldset>
+          ))}
+        </div>
+
+        <div>
+          <button
+            className="con-btn-secondary"
+            type="button"
+            disabled={rows.length >= 30}
+            onClick={() => setRows([...rows, newId()])}
+          >
+            <Plus size={15} aria-hidden="true" />
+            {t('con.add')}
+          </button>
+        </div>
+
+        <hr className="con-divider" />
+
+        <div className="con-grid-2">
+          <Field label={t('admin.orgs')}>
+            <select name="org">
+              <option value="">{t('con.intake')}</option>
+              {orgs
+                .filter((o) => o.approved)
+                .map((o) => (
+                  <option key={o.id} value={o.id}>
+                    {o.name}
+                  </option>
+                ))}
+            </select>
+          </Field>
+          <Field label={t('con.handover')}>
+            <select name="method">
+              {['dropoff', 'pickup'].map((m) => (
+                <option key={m} value={m}>
+                  {t('con.' + m)}
+                </option>
+              ))}
+            </select>
+          </Field>
+        </div>
+
+        <div className="con-grid-2">
+          <Field label={t('con.location')}>
+            <input required name="location" maxLength={240} />
+          </Field>
+          <Field label={t('con.when')}>
+            <input required name="availability" maxLength={160} />
+          </Field>
+        </div>
+
+        <Field label={t('con.notes')}>
+          <textarea rows={2} name="notes" maxLength={500} />
+        </Field>
+
+        <ErrorBox error={submit.error || products.error} onRetry={products.reload} />
+
+        <div className="con-submit-row">
+          <button type="submit" className="con-btn-primary" disabled={submit.busy}>
+            <PackagePlus size={16} aria-hidden="true" />
+            {submit.busy ? t('common.loading') : t('con.submit')}
+          </button>
+        </div>
+      </form>
     </div>
-    <ErrorBox error={list.error || orgs.error} onRetry={()=>{list.reload();orgs.reload()}}/>
-    {list.loading && <Loading/>}
-    {list.data?.items.length===0 && <Empty text={t(personal?'space.noOffers':'space.noQueue')}/>}
-    {!list.error && list.data?.items.map(o=><OfferCard key={o.id+o.version} offer={o} org={orgs.data?.find(x=>x.id===o.org_id)?.name ?? ''} reload={list.reload}/>)}
-    {!!list.data && list.data.total>20 && <div className="row"><button disabled={!offset} onClick={()=>setOffset(offset-20)}>{t('stock.prev')}</button>
-      <button disabled={offset+20>=list.data.total} onClick={()=>setOffset(offset+20)}>{t('stock.next')}</button></div>}
-  </section>
+  )
 }
 
-function OfferForm({orgs,onSaved,expanded}:{orgs:Org[];expanded:boolean;onSaved:()=>void}) {
-  const {t,lang} = useI18n()
-  const products = useLoad(s=>api.get<Item[]>('/items',undefined,s),[])
-  const [rows,setRows] = useState([newId()]), [saved,setSaved] = useState(false)
-  const submit = useSubmission()
-  return <details id="offer" className="card" open={expanded}><summary>{t('con.donate')}</summary>
-    <form onChange={()=>setSaved(false)} onSubmit={e=>{
-      e.preventDefault()
-      const form=e.currentTarget, data=new FormData(form)
-      const items=rows.map(id=>({item_id:data.get(id+'item'),quantity:Number(data.get(id+'qty')),condition:data.get(id+'condition'),
-        batch:data.get(id+'batch'),expires_at:data.get(id+'expiry')?new Date(String(data.get(id+'expiry'))+'T00:00:00Z').toISOString():null}))
-      void submit.post('/donations',{org_id:data.get('org')||null,method:data.get('method'),location:data.get('location'),
-        availability:data.get('availability'),notes:data.get('notes'),items},()=>{form.reset();setRows([newId()]);setSaved(true);onSaved()})
-    }}>
-      {rows.map((id,i)=><fieldset key={id}><legend>{t('con.product')} {i+1}</legend>
-        <Field label={t('con.product')}><select name={id+'item'} required defaultValue=""><option value="">—</option>
-          {products.data?.map(p=><option key={p.id} value={p.id}>{lang==='ar'?p.name_ar||p.name:p.name} · {t('unit.'+p.unit,p.unit)}</option>)}</select></Field>
-        <div className="cols"><Field label={t('req.qty')}><input type="number" name={id+'qty'} min={1} max={1000000} required/></Field>
-        <Field label={t('con.condition')}><select name={id+'condition'}>{['new','used_good','damaged'].map(v=><option value={v} key={v}>{t('con.'+v)}</option>)}</select></Field></div>
-        <div className="cols"><Field label={t('con.expiry')}><input type="date" name={id+'expiry'}/></Field>
-        <Field label={t('con.batch')}><input name={id+'batch'} maxLength={80}/></Field></div>
-        {rows.length>1 && <button className="secondary" type="button" onClick={()=>setRows(rows.filter(r=>r!==id))}>{t('con.remove')}</button>}
-      </fieldset>)}
-      <button className="secondary" type="button" disabled={rows.length>=30} onClick={()=>setRows([...rows,newId()])}>{t('con.add')}</button>
-      <Field label={t('admin.orgs')}><select name="org"><option value="">{t('con.intake')}</option>
-        {orgs.filter(o=>o.approved).map(o=><option key={o.id} value={o.id}>{o.name}</option>)}</select></Field>
-      <Field label={t('con.handover')}><select name="method">{['dropoff','pickup'].map(m=><option key={m} value={m}>{t('con.'+m)}</option>)}</select></Field>
-      <Field label={t('con.location')}><input required name="location" maxLength={240}/></Field>
-      <Field label={t('con.when')}><input required name="availability" maxLength={160}/></Field>
-      <Field label={t('con.notes')}><textarea name="notes" maxLength={500}/></Field>
-      <ErrorBox error={submit.error || products.error} onRetry={products.reload}/>
-      <button disabled={submit.busy}>{t('con.submit')}</button>{saved && <p role="status">{t('con.SUBMITTED')}</p>}
-    </form></details>
+function offerTone(status: string): string {
+  if (['ACCEPTED', 'INSPECTED', 'STOCKED', 'RECEIVED'].includes(status)) return 'tone-ok'
+  if (['REJECTED', 'CANCELLED'].includes(status)) return 'tone-danger'
+  return 'tone-warn'
 }
 
-function OfferCard({offer:o,org,reload}:{offer:Offer;org:string;reload:()=>void}) {
-  const {t,lang,fmtTime} = useI18n()
-  const [action,setAction] = useState(o.actions[0] || '')
+function OfferCard({ offer: o, org, reload }: { offer: Offer; org: string; reload: () => void }) {
+  const { t, lang, fmtTime } = useI18n()
+  const [action, setAction] = useState(o.actions[0] || '')
   const submit = useSubmission()
-  const sites = useLoad(s=>action==='accept'?api.get<Site[]>('/organizations/'+o.org_id+'/receiving-sites',undefined,s):Promise.resolve([]),[action,o.org_id])
-  return <article className="card donation"><h3>{org} · {t('con.'+o.status)}</h3>
-    <p>{t('con.'+o.method)} · <bdi dir="auto">{o.location}</bdi> · <bdi dir="auto">{o.availability}</bdi></p>{o.notes && <p dir="auto">{o.notes}</p>}
-    <ul>{o.items.map(l=><li key={l.id}><strong>{lang==='ar'?l.name_ar||l.name:l.name}</strong> · {t('unit.'+l.unit,l.unit)} · {t('con.promised')} {l.offered}
-      {' · '}{t('con.received')} {l.received} · {t('con.acceptedQty')} {l.accepted} · {t('con.'+l.condition)}
-      {l.batch && ' · '+l.batch}{l.expires_at && ' · '+fmtTime(l.expires_at)}</li>)}</ul>
-    <details><summary>{t('con.timeline')}</summary><ol className="timeline">{o.history.map((h,i)=><li key={i}>{fmtTime(h.at)} · {t('con.'+h.status)} <bdi>{h.note}</bdi></li>)}</ol></details>
-    {o.actions.length>0 && <form onSubmit={e=>{
-      e.preventDefault(); const f=new FormData(e.currentTarget)
-      if (!window.confirm(t('con.confirm'))) return
-      const quantities=Object.fromEntries(o.items.filter(l=>f.has(l.id)).map(l=>[l.id,Number(f.get(l.id))]))
-      void submit.post('/donations/'+o.id+'/'+action,{expected_version:o.version,note:f.get('note'),warehouse_id:f.get('site')||null,quantities},reload)
-    }}>
-      <Field label={t('stock.action')}><select value={action} onChange={e=>setAction(e.target.value)}>
-        {o.actions.map(a=><option key={a} value={a}>{t('con.'+a)}</option>)}</select></Field>
-      {action==='accept' && <Field label={t('stock.site')}><select name="site" defaultValue="" required><option value="">—</option>
-        {sites.data?.map(w=><option key={w.id} value={w.id}>{w.name}</option>)}</select></Field>}
-      {(action==='receive'||action==='inspect') && o.items.map(l=><Field key={l.id+action} label={(lang==='ar'?l.name_ar||l.name:l.name)+' · '+t(action==='receive'?'con.received':'con.acceptedQty')}>
-        <input type="number" name={l.id} min={action==='receive'?l.received:0} max={action==='receive'?l.offered:l.received} required/></Field>)}
-      <Field label={t('con.decisionNote')}><input name="note" maxLength={300} required={['reject','arrange'].includes(action)}/></Field>
-      <ErrorBox error={submit.error||sites.error} onRetry={reload}/><button disabled={submit.busy}>{t('con.'+action)}</button>
-    </form>}
-  </article>
+  const sites = useLoad(
+    (s) =>
+      action === 'accept'
+        ? api.get<Site[]>('/organizations/' + o.org_id + '/receiving-sites', undefined, s)
+        : Promise.resolve([]),
+    [action, o.org_id],
+  )
+  return (
+    <article className="con-offer-card">
+      <div className="con-offer-head">
+        <div>
+          <h3>
+            <bdi>{org || t('con.intake')}</bdi>
+          </h3>
+          <div className="con-offer-meta">
+            <span>
+              <Truck size={14} aria-hidden="true" />
+              {t('con.' + o.method)}
+            </span>
+            <span>
+              <MapPin size={14} aria-hidden="true" />
+              <bdi dir="auto">{o.location}</bdi>
+            </span>
+            <span>
+              <Calendar size={14} aria-hidden="true" />
+              <bdi dir="auto">{o.availability}</bdi>
+            </span>
+          </div>
+        </div>
+        <span className={`con-status-pill ${offerTone(o.status)}`}>{t('con.' + o.status)}</span>
+      </div>
+
+      {o.notes && (
+        <p className="con-offer-notes" dir="auto">
+          {o.notes}
+        </p>
+      )}
+
+      <ul className="con-offer-items">
+        {o.items.map((l) => (
+          <li key={l.id}>
+            <strong>{lang === 'ar' ? l.name_ar || l.name : l.name}</strong>
+            <span>
+              {t('con.promised')}: <b>{l.offered}</b> {t('unit.' + l.unit, l.unit)}
+            </span>
+            <span>
+              {t('con.received')}: <b>{l.received}</b>
+            </span>
+            <span>
+              {t('con.acceptedQty')}: <b>{l.accepted}</b>
+            </span>
+            <span className="con-mini-tag">{t('con.' + l.condition)}</span>
+            {l.batch && <span className="con-mini-tag">{l.batch}</span>}
+            {l.expires_at && <span className="con-mini-tag">{fmtTime(l.expires_at)}</span>}
+          </li>
+        ))}
+      </ul>
+
+      <details className="con-offer-timeline">
+        <summary>{t('con.timeline')}</summary>
+        <ol className="timeline">
+          {o.history.map((h, i) => (
+            <li key={i}>
+              {fmtTime(h.at)} · {t('con.' + h.status)} <bdi>{h.note}</bdi>
+            </li>
+          ))}
+        </ol>
+      </details>
+
+      {o.actions.length > 0 && (
+        <form
+          className="con-action-form"
+          onSubmit={(e) => {
+            e.preventDefault()
+            const f = new FormData(e.currentTarget)
+            if (!window.confirm(t('con.confirm'))) return
+            const quantities = Object.fromEntries(
+              o.items.filter((l) => f.has(l.id)).map((l) => [l.id, Number(f.get(l.id))]),
+            )
+            void submit.post(
+              '/donations/' + o.id + '/' + action,
+              {
+                expected_version: o.version,
+                note: f.get('note'),
+                warehouse_id: f.get('site') || null,
+                quantities,
+              },
+              reload,
+            )
+          }}
+        >
+          <Field label={t('stock.action')}>
+            <select value={action} onChange={(e) => setAction(e.target.value)}>
+              {o.actions.map((a) => (
+                <option key={a} value={a}>
+                  {t('con.' + a)}
+                </option>
+              ))}
+            </select>
+          </Field>
+          {action === 'accept' && (
+            <Field label={t('stock.site')}>
+              <select name="site" defaultValue="" required>
+                <option value="">—</option>
+                {sites.data?.map((w) => (
+                  <option key={w.id} value={w.id}>
+                    {w.name}
+                  </option>
+                ))}
+              </select>
+            </Field>
+          )}
+          {(action === 'receive' || action === 'inspect') &&
+            o.items.map((l) => (
+              <Field
+                key={l.id + action}
+                label={
+                  (lang === 'ar' ? l.name_ar || l.name : l.name) +
+                  ' · ' +
+                  t(action === 'receive' ? 'con.received' : 'con.acceptedQty')
+                }
+              >
+                <input
+                  type="number"
+                  name={l.id}
+                  min={action === 'receive' ? l.received : 0}
+                  max={action === 'receive' ? l.offered : l.received}
+                  required
+                />
+              </Field>
+            ))}
+          <Field label={t('con.decisionNote')}>
+            <input name="note" maxLength={300} required={['reject', 'arrange'].includes(action)} />
+          </Field>
+          <ErrorBox error={submit.error || sites.error} onRetry={reload} />
+          <button disabled={submit.busy}>{t('con.' + action)}</button>
+        </form>
+      )}
+    </article>
+  )
 }

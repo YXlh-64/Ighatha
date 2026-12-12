@@ -52,7 +52,7 @@ function PendingMembership({ onApproved }: { onApproved: (m: Me) => void }) {
   )
 }
 
-import { Bell, Building2, ChevronsUpDown, LogOut, Menu } from 'lucide-react'
+import { Bell, Building2, ChevronDown, ChevronsUpDown, LogOut, Menu, ShieldCheck } from 'lucide-react'
 import { Footer, Home, Language, Logo, PublicHeader } from './pages/Public'
 
 const Operations = lazy(() => import('./pages/Operations'))
@@ -67,11 +67,12 @@ const spaces = {
     '/contributions',
     '/warehouse',
     '/coverage',
+    '/personal',
   ],
   responder: ['/emergency'],
   field: ['/field', '/families'],
   warehouse: ['/warehouse', '/transfers', '/contributions'],
-  admin: ['/admin'],
+  admin: ['/admin', '/personal'],
   personal: ['/personal', '/tasks', '/association'],
 }
 type Space = keyof typeof spaces
@@ -184,7 +185,9 @@ function Workspace({
     navigate(spaces[next][0])
   }
 
-  const switcher = options.length > 1 && (
+  const switcherOptions =
+    space === 'admin' || space === 'coordinator' ? options.filter((key) => key !== 'personal') : options
+  const switcher = switcherOptions.length > 1 && (
     <label className="workspace-switch">
       <span aria-hidden="true">
         <small>{t('rail.switch')}</small>
@@ -192,7 +195,7 @@ function Workspace({
       </span>
       <ChevronsUpDown size={18} aria-hidden />
       <select aria-label={t('space.label')} value={space} onChange={(e) => changeSpace(e.target.value as Space)}>
-        {options.map((key) => (
+        {switcherOptions.map((key) => (
           <option key={key} value={key}>
             {t('space.' + key)}
           </option>
@@ -218,7 +221,7 @@ function Workspace({
   else if (path === '/coverage') page = <Coverage me={scoped} />
   else if (path === '/teams') page = <Teams me={scoped} />
   else if (path === '/families') page = <Households me={scoped} />
-  else if (path === '/admin') page = <Admin userId={me.user_id} />
+  else if (path === '/admin') page = <Admin userId={me.user_id} params={params} />
   else if (path === '/warehouse') page = <Warehouse me={scoped} org={org} />
   else if (path === '/transfers') page = <Transfers org={org} />
   else if (path === '/tasks' || path === '/emergency' || path === '/field')
@@ -234,7 +237,7 @@ function Workspace({
     page = (
       <Contributions
         key={path + params.get('site') + params.get('queue')}
-        personal={personal}
+        personal={personal || path === '/personal'}
         org={org}
         params={params}
         me={scoped}
@@ -276,11 +279,25 @@ function Workspace({
         <a href="#/notifications" aria-label={t('notice.title')} title={t('notice.title')}>
           <Bell size={20} />
         </a>
-        <bdi className="user-name">{me.display_name}</bdi>
-        <button className="logout" aria-label={t('nav.logout')} onClick={logout}>
-          <LogOut size={18} />
-          <span>{t('nav.logout')}</span>
-        </button>
+        {space === 'admin' ? (
+          <AdminProfileMenu me={me} logout={logout} />
+        ) : space === 'coordinator' ? (
+          <>
+            <CoordinatorProfileBadge me={me} />
+            <button className="logout" aria-label={t('nav.logout')} onClick={logout}>
+              <LogOut size={18} />
+              <span>{t('nav.logout')}</span>
+            </button>
+          </>
+        ) : (
+          <>
+            <bdi className="user-name">{me.display_name}</bdi>
+            <button className="logout" aria-label={t('nav.logout')} onClick={logout}>
+              <LogOut size={18} />
+              <span>{t('nav.logout')}</span>
+            </button>
+          </>
+        )}
         <button
           className="toggle-nav"
           aria-expanded={menu}
@@ -478,6 +495,112 @@ export default function App() {
       )}
       <ErrorBox error={error} onRetry={() => window.location.reload()} />
       {page}
+    </div>
+  )
+}
+
+function AdminProfileMenu({ me, logout }: { me: Me; logout: () => void }) {
+  const { t } = useI18n()
+  const [open, setOpen] = useState(false)
+  const initials = me.display_name
+    .split(/\s+/)
+    .filter(Boolean)
+    .slice(0, 2)
+    .map((p) => p[0])
+    .join('')
+    .toUpperCase()
+
+  useEffect(() => {
+    if (!open) return
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setOpen(false)
+    }
+    const onClick = (e: MouseEvent) => {
+      const target = e.target as HTMLElement | null
+      if (!target?.closest('.adm-profile')) setOpen(false)
+    }
+    window.addEventListener('keydown', onKey)
+    window.addEventListener('click', onClick)
+    return () => {
+      window.removeEventListener('keydown', onKey)
+      window.removeEventListener('click', onClick)
+    }
+  }, [open])
+
+  return (
+    <div className="adm-profile">
+      <button
+        type="button"
+        className="adm-profile-trigger"
+        aria-expanded={open}
+        aria-haspopup="menu"
+        onClick={() => setOpen((v) => !v)}
+      >
+        <span className="adm-avatar" aria-hidden="true">
+          {initials || 'A'}
+        </span>
+        <span className="adm-profile-meta">
+          <bdi className="adm-profile-name">{me.display_name}</bdi>
+          <small>{t('admin.role')}</small>
+        </span>
+        <ChevronDown size={15} aria-hidden="true" />
+      </button>
+      {open && (
+        <div className="adm-profile-menu" role="menu">
+          <div className="adm-profile-card">
+            <div className="adm-cell-row">
+              <ShieldCheck size={15} aria-hidden="true" />
+              <strong>
+                <bdi>{me.display_name}</bdi>
+              </strong>
+            </div>
+            <span className="adm-muted-code">@{me.login}</span>
+          </div>
+          <a
+            href="#/notifications"
+            role="menuitem"
+            className="adm-profile-item"
+            onClick={() => setOpen(false)}
+          >
+            <Bell size={15} aria-hidden="true" />
+            {t('notice.title')}
+          </a>
+          <button
+            type="button"
+            role="menuitem"
+            className="adm-profile-item adm-profile-logout"
+            onClick={() => {
+              setOpen(false)
+              logout()
+            }}
+          >
+            <LogOut size={15} aria-hidden="true" />
+            {t('nav.logout')}
+          </button>
+        </div>
+      )}
+    </div>
+  )
+}
+
+function CoordinatorProfileBadge({ me }: { me: Me }) {
+  const { t } = useI18n()
+  const initials = me.display_name
+    .split(/\s+/)
+    .filter(Boolean)
+    .slice(0, 2)
+    .map((p) => p[0])
+    .join('')
+    .toUpperCase()
+  return (
+    <div className="crd-header-profile">
+      <span className="adm-avatar" aria-hidden="true">
+        {initials || 'C'}
+      </span>
+      <span className="adm-profile-meta">
+        <bdi className="adm-profile-name">{me.display_name}</bdi>
+        <small>{t('space.coordinator')}</small>
+      </span>
     </div>
   )
 }

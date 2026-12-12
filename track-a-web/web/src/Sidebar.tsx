@@ -1,4 +1,4 @@
-import { useEffect, useReducer, useRef, type ReactNode } from 'react'
+import { useEffect, useReducer, useRef, useState, type ReactNode } from 'react'
 import {
   Activity,
   Archive,
@@ -12,13 +12,15 @@ import {
   History,
   House,
   Inbox,
-  Landmark,
+  LayoutDashboard,
   ListChecks,
   MapPinned,
   PackageOpen,
-  ShieldCheck,
+  PanelLeftClose,
+  PanelLeftOpen,
   Siren,
   Truck,
+  UserCheck,
   UserRound,
   Users,
   Warehouse,
@@ -34,7 +36,7 @@ const groups: Record<string, Group[]> = {
     [
       'work',
       [
-        ['/operations', 'map.title', MapPinned],
+        ['/operations', 'space.map', MapPinned],
         ['/inbox', 'nav.inbox', Inbox],
         ['/families', 'family.title', House],
       ],
@@ -42,19 +44,20 @@ const groups: Record<string, Group[]> = {
     [
       'network',
       [
-        ['/teams', 'teams.title', Users],
         ['/resources', 'nav.resources', Boxes],
+        ['/teams', 'teams.title', Users],
       ],
     ],
     [
       'supplies',
       [
-        ['/contributions', 'con.title', HandHeart],
+        ['/contributions', 'con.incoming', PackageOpen],
         ['/warehouse', 'stock.manage', Warehouse],
         ['/transfers', 'tr.title', Truck],
       ],
     ],
     ['insight', [['/coverage', 'nav.coverage', ChartColumn]]],
+    ['activity', [['/personal', 'space.personal', HandHeart]]],
   ],
   field: [
     [
@@ -104,11 +107,17 @@ const groups: Record<string, Group[]> = {
     [
       'manage',
       [
-        ['/admin', 'nav.admin', Landmark],
-        ['/admin?section=applications', 'space.group', Building2],
-        ['/admin?section=accounts', 'admin.accounts', Users],
-        ['/admin?section=permissions', 'perm.title', ShieldCheck],
-        ['/admin?section=audit', 'admin.audit', History],
+        ['/admin', 'admin.nav.overview', LayoutDashboard],
+        ['/admin?section=associations', 'admin.nav.associations', Building2],
+        ['/admin?section=accounts', 'admin.nav.accounts', Users],
+        ['/admin?section=memberships', 'admin.nav.memberships', UserCheck],
+        ['/admin?section=audit', 'admin.nav.audit', History],
+      ],
+    ],
+    [
+      'activity',
+      [
+        ['/personal', 'space.personal', HandHeart],
       ],
     ],
   ],
@@ -149,6 +158,18 @@ export default function Sidebar({ space, switcher, routes, path, params, open, c
   const current = path.startsWith('/incidents/') ? '/inbox' : path
   const section = params.get('section')
   const [visit, revisit] = useReducer((previous: number) => previous + 1, 0)
+  const [collapsed, setCollapsed] = useState(() => sessionStorage.getItem('admin-rail-collapsed') === '1')
+  const isAdminSpace = space === 'admin'
+  const isCoordSpace = space === 'coordinator'
+  const isEnhancedRail = isAdminSpace || isCoordSpace
+  const isCollapsed = isEnhancedRail && collapsed
+  function toggleCollapse() {
+    setCollapsed((prev) => {
+      const next = !prev
+      sessionStorage.setItem('admin-rail-collapsed', next ? '1' : '0')
+      return next
+    })
+  }
   useEffect(() => {
     const panel = dialog.current!
     if (open) panel.showModal()
@@ -180,25 +201,34 @@ export default function Sidebar({ space, switcher, routes, path, params, open, c
     }
   }, [params, path, section, space, visit])
 
+  const accountGroup: Group = isAdminSpace || isCoordSpace
+    ? ['account', account[1].filter(([href]) => href !== '/request')]
+    : account
+  const normalizedSection =
+    isAdminSpace && (section === 'applications' || section === 'permissions') ? 'associations' : section
   const active =
-    [...groups[space], account]
+    [...groups[space], accountGroup]
       .flatMap(([, links]) => links)
       .find(([href]) => {
         const [base, query] = href.split('?')
-        return current === base && query && [...new URLSearchParams(query)].every(([k, v]) => params.get(k) === v)
+        if (current !== base || !query) return false
+        return [...new URLSearchParams(query)].every(([k, v]) =>
+          k === 'section' ? normalizedSection === v : params.get(k) === v,
+        )
       })?.[0] ?? current
-  const content = (
+  const renderNav = (compact: boolean) => (
     <nav className="staff-nav" aria-label={t('nav.menu')}>
-      {[...groups[space], account].map(([title, links]) => {
+      {[...groups[space], accountGroup].map(([title, links]) => {
         const visible = links.filter(([href]) => title === 'account' || routes.includes(href.split('?')[0]))
         if (!visible.length) return null
         return (
           <div key={title}>
-            <strong>{t('rail.' + title)}</strong>
+            {!compact && <strong>{t('rail.' + title)}</strong>}
             {visible.map(([href, label, Icon]) => (
               <a
                 key={href}
                 href={'#' + href}
+                title={compact ? t(label) : undefined}
                 onClick={() => {
                   close()
                   if (window.location.hash === '#' + href) revisit()
@@ -206,7 +236,7 @@ export default function Sidebar({ space, switcher, routes, path, params, open, c
                 aria-current={active === href ? 'page' : undefined}
               >
                 <Icon size={19} aria-hidden />
-                {t(label)}
+                {!compact && <span>{t(label)}</span>}
               </a>
             ))}
           </div>
@@ -216,9 +246,23 @@ export default function Sidebar({ space, switcher, routes, path, params, open, c
   )
   return (
     <>
-      <aside className="sidebar">
-        {content}
-        {switcher && <div className="sidebar-footer">{switcher}</div>}
+      <aside className={`sidebar ${isEnhancedRail ? 'sidebar-admin' : ''} ${isCollapsed ? 'is-collapsed' : ''}`}>
+        {isEnhancedRail && (
+          <div className="sidebar-admin-head">
+            {!isCollapsed && <span className="sidebar-admin-badge">{t('space.' + space)}</span>}
+            <button
+              type="button"
+              className="sidebar-collapse-btn"
+              aria-label={isCollapsed ? t('admin.ui.expandNav') : t('admin.ui.collapseNav')}
+              title={isCollapsed ? t('admin.ui.expandNav') : t('admin.ui.collapseNav')}
+              onClick={toggleCollapse}
+            >
+              {isCollapsed ? <PanelLeftOpen size={17} className="forward" /> : <PanelLeftClose size={17} className="forward" />}
+            </button>
+          </div>
+        )}
+        {renderNav(isCollapsed)}
+        {switcher && !isCollapsed && <div className="sidebar-footer">{switcher}</div>}
       </aside>
       <dialog
         ref={dialog}
@@ -236,7 +280,7 @@ export default function Sidebar({ space, switcher, routes, path, params, open, c
               <X size={20} />
             </button>
           </div>
-          {open && content}
+          {open && renderNav(false)}
         </div>
       </dialog>
     </>
