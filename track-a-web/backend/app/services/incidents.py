@@ -296,7 +296,8 @@ def list_incidents(
         q = q.where(Incident.arrived_at <= now - timedelta(minutes=min_age_minutes))
     if needs_review is not None:
         q = q.where(Incident.needs_review.is_(needs_review))
-    if view in ("unassigned_urgent", "all_urgent", "assigned_urgent"):
+    urgent_view = view in ("unassigned_urgent", "all_urgent", "assigned_urgent")
+    if urgent_view:
         q = q.where(open_state, urgent)
         if view != "all_urgent":
             q = q.where(active_primary if view == "assigned_urgent" else ~active_primary)
@@ -324,17 +325,14 @@ def list_incidents(
             open_state,
         )
     total = db.execute(select(func.count()).select_from(q.subquery())).scalar_one()
-    sev_rank = func.coalesce(Incident.reviewed_severity, Incident.reported_severity, "zz")
+    if urgent_view:
+        severity = func.coalesce(Incident.reviewed_severity, Incident.reported_severity)
+        q = q.order_by(active_primary.asc(), severity.asc(), Incident.arrived_at.asc())
+    else:
+        q = q.order_by(Incident.arrived_at.desc())
     rows = (
         db.execute(
-            q.order_by(
-                # urgent & unassigned first, then severity, then oldest
-                (open_state & urgent & ~active_primary).desc(),
-                open_state.desc(),
-                sev_rank.asc(),
-                Incident.arrived_at.asc(),
-                Incident.id.asc(),
-            )
+            q.order_by(Incident.id.asc())
             .limit(lim)
             .offset(off)
         )

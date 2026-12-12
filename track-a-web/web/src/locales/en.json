@@ -125,7 +125,7 @@
   "inbox.col.request": "Request",
   "inbox.col.area": "Area / place",
   "inbox.col.source": "Source",
-  "inbox.col.times": "Created / arrived",
+  "inbox.col.times": "Received / created",
   "inbox.col.state": "Status",
   "inbox.col.updated": "Updated",
   "inbox.assigned": "Assigned",

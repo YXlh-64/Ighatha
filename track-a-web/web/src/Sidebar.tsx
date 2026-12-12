@@ -177,7 +177,7 @@ export default function Sidebar({ space, switcher, routes, path, params, open, c
     }
   }, [params, path, section, space, visit])
 
-  const accountGroup: Group = isAdminSpace || isCoordSpace || space === 'personal'
+  const accountGroup: Group = isAdminSpace || isCoordSpace || space === 'personal' || space === 'warehouse'
     ? ['account', account[1].filter(([href]) => href !== '/request')]
     : account
   const normalizedSection =

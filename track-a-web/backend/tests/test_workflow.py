@@ -2,7 +2,10 @@
 with the model switched off (manual extraction)."""
 from __future__ import annotations
 
+from datetime import timedelta
+
 from app import db as dbmod
+from app.models import Incident, utcnow
 from .fixtures import did
 
 from .helpers import (
@@ -138,6 +141,31 @@ def test_version_conflict_on_stale_triage(api):
     r = coord.post(f"/incidents/{ids['hall']}/triage",
                    json={"expected_version": 1, "reviewed_severity": "critical", "reason": "x"})
     assert r.status_code == 409 and r.json()["code"] == "version_conflict"
+
+
+def test_inbox_pages_by_server_arrival_including_delayed_sos(api):
+    coord = api("coord")
+    now = utcnow()
+    yesterday = now - timedelta(days=1)
+    with dbmod.transaction() as db:
+        for ref, severity, arrived, created in (
+            ("older-critical", "critical", yesterday, yesterday),
+            ("earlier-today", "high", now - timedelta(hours=1), now - timedelta(hours=1)),
+            ("just-relayed", "high", now, yesterday - timedelta(hours=1)),
+        ):
+            db.add(Incident(public_ref=ref, source="MESH", type="SOS",
+                            intake_org_id=did("org.intake"), reported_severity=severity,
+                            arrived_at=arrived, source_created_at=created))
+
+    def refs(**params):
+        response = coord.get("/incidents", params=params)
+        assert response.status_code == 200
+        return [row["public_ref"] for row in response.json()["items"]]
+
+    assert refs(limit=2) == ["just-relayed", "earlier-today"]
+    assert refs(limit=2, offset=2) == ["older-critical"]
+    assert refs(type="SOS", state="RECEIVED", limit=1) == ["just-relayed"]
+    assert refs(view="unassigned_urgent") == ["older-critical", "earlier-today", "just-relayed"]
 
 
 def test_field_assessment_and_inbox_filters(api):

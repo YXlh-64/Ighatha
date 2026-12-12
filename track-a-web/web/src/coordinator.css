@@ -1278,7 +1278,13 @@
   color: var(--ink);
 }
 
-.crd-hh-row.is-active {
+button.crd-hh-row[aria-pressed="false"]:hover {
+  background: var(--bg);
+  color: var(--ink);
+}
+
+.crd-hh-row.is-active,
+button.crd-hh-row[aria-pressed="true"] {
   border-color: var(--brand);
   background: var(--accent);
   color: var(--brand);

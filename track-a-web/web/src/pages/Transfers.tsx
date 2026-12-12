@@ -135,7 +135,8 @@ export default function Transfers({ org, site, draft, clearDraft }: Props) {
                 <button
                   key={r.id}
                   type="button"
-                  className={`crd-hh-row ${selected === r.id ? 'is-active' : ''}`}
+                  className="crd-hh-row"
+                  aria-pressed={selected === r.id}
                   onClick={() => {
                     setSelected(r.id)
                     setBatch('')

@@ -176,9 +176,9 @@ export default function Inbox({ params, org }: { params: URLSearchParams; org: s
                       <span className="crd-source-pill">{t(`src.${r.source}`)}</span>
                     </td>
                     <td data-label={t('inbox.col.times')} className="small crd-nowrap">
-                      <Id>{fmtTime(r.source_created_at)}</Id>
-                      <br />
                       <Id>{fmtTime(r.arrived_at)}</Id>
+                      <br />
+                      <Id>{fmtTime(r.source_created_at)}</Id>
                     </td>
                     <td data-label={t('inbox.col.state')}>
                       <StateBadge state={r.state} />
