@@ -793,7 +793,15 @@ function OfferCard({ offer: o, org, reload }: { offer: Offer; org: string; reloa
             <input name="note" maxLength={300} required={['reject', 'arrange'].includes(action)} />
           </Field>
           <ErrorBox error={submit.error || sites.error} onRetry={reload} />
-          <button disabled={submit.busy}>{t('con.' + action)}</button>
+          <div>
+            <button
+              type="submit"
+              className={`adm-btn adm-btn-sm ${['reject', 'cancel'].includes(action) ? 'adm-btn-danger' : 'adm-btn-primary'}`}
+              disabled={submit.busy}
+            >
+              {t('con.' + action)}
+            </button>
+          </div>
         </form>
       )}
     </article>

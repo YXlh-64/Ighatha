@@ -67,7 +67,6 @@ const spaces = {
     '/contributions',
     '/warehouse',
     '/coverage',
-    '/personal',
   ],
   responder: ['/emergency'],
   field: ['/field', '/families'],
@@ -185,8 +184,7 @@ function Workspace({
     navigate(spaces[next][0])
   }
 
-  const switcherOptions =
-    space === 'admin' || space === 'coordinator' ? options.filter((key) => key !== 'personal') : options
+  const switcherOptions = space === 'admin' ? options.filter((key) => key !== 'personal') : options
   const switcher = switcherOptions.length > 1 && (
     <label className="workspace-switch">
       <span aria-hidden="true">
@@ -281,17 +279,9 @@ function Workspace({
         </a>
         {space === 'admin' ? (
           <AdminProfileMenu me={me} logout={logout} />
-        ) : space === 'coordinator' ? (
-          <>
-            <CoordinatorProfileBadge me={me} />
-            <button className="logout" aria-label={t('nav.logout')} onClick={logout}>
-              <LogOut size={18} />
-              <span>{t('nav.logout')}</span>
-            </button>
-          </>
         ) : (
           <>
-            <bdi className="user-name">{me.display_name}</bdi>
+            <StaffProfileBadge me={me} space={space} />
             <button className="logout" aria-label={t('nav.logout')} onClick={logout}>
               <LogOut size={18} />
               <span>{t('nav.logout')}</span>
@@ -583,7 +573,7 @@ function AdminProfileMenu({ me, logout }: { me: Me; logout: () => void }) {
   )
 }
 
-function CoordinatorProfileBadge({ me }: { me: Me }) {
+function StaffProfileBadge({ me, space }: { me: Me; space: Space }) {
   const { t } = useI18n()
   const initials = me.display_name
     .split(/\s+/)
@@ -595,11 +585,11 @@ function CoordinatorProfileBadge({ me }: { me: Me }) {
   return (
     <div className="crd-header-profile">
       <span className="adm-avatar" aria-hidden="true">
-        {initials || 'C'}
+        {initials || (space === 'warehouse' ? 'W' : 'C')}
       </span>
       <span className="adm-profile-meta">
         <bdi className="adm-profile-name">{me.display_name}</bdi>
-        <small>{t('space.coordinator')}</small>
+        <small>{t('space.' + space)}</small>
       </span>
     </div>
   )
