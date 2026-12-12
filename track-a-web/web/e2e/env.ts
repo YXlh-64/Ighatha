@@ -14,11 +14,16 @@ export async function login(page: Page, user: string) {
   await page.getByLabel('Login').fill(user)
   await page.getByLabel('Password',{exact:true}).fill(testPassword())
   await page.getByRole('button', { name: 'Sign in' }).click()
-  await expect(page.getByRole('button', { name: 'Sign out' })).toBeVisible()
+  await expect(page.locator('.staff-header')).toBeVisible()
 }
 
 export async function logout(page: Page) {
-  await page.getByRole('button', { name: 'Sign out' }).click()
+  if (await page.locator('.adm-profile-trigger').isVisible()) {
+    await page.locator('.adm-profile-trigger').click()
+    await page.getByRole('menuitem', { name: 'Sign out' }).click()
+  } else {
+    await page.getByRole('button', { name: 'Sign out' }).click()
+  }
   await expect(page).toHaveURL(/#\/$/)
   await expect(page.getByRole('link', { name: 'Sign in', exact:true })).toBeVisible()
 }

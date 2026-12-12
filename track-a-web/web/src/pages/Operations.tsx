@@ -212,19 +212,27 @@ export default function Operations({ org, me }: { org: string; me: Me }) {
   const selected = rows.find((r) => r.id === selection)
   const summary = totals.data?.summary
   const metrics = [
-    { key: 'sos', value: open.filter((r) => r.type === 'SOS').length, patch: { type: 'SOS' } },
+    { key: 'sos', value: open.filter((r) => r.type === 'SOS').length, patch: { type: 'SOS' }, active: filter.type === 'SOS' },
     {
       key: 'critical',
       value: open.filter((r) => r.severity === 'critical').length,
       patch: { priority: 'critical' },
+      active: filter.priority === 'critical',
     },
-    { key: 'unassigned', value: open.filter((r) => !r.assigned).length, patch: { unassigned: true } },
+    {
+      key: 'unassigned',
+      value: open.filter((r) => !r.assigned).length,
+      patch: { unassigned: true },
+      active: filter.unassigned,
+    },
     {
       key: 'active_missions',
       value: all.reduce((sum, r) => sum + r.missions, 0),
       patch: { state: '', active: true },
+      active: filter.active,
     },
   ]
+  const hasCustomFilter = JSON.stringify(filter) !== JSON.stringify(defaults)
   function change(patch: Partial<typeof defaults>) {
     setSelection('')
     setFilter({ ...filter, ...patch })
@@ -244,15 +252,18 @@ export default function Operations({ org, me }: { org: string; me: Me }) {
     areas.reload()
   }
   return (
-    <section className="operations">
-      <header className="page-head">
-        <h1>{t('map.title')}</h1>
-        <div className="row">
-          <small>
-            {t('common.updated')} · <Id>{feed.updatedAt ? fmtTime(feed.updatedAt.toISOString()) : '—'}</Id>
-          </small>
-          <button className="secondary" disabled={feed.loading} onClick={refresh}>
-            <RefreshCw size={16} />
+    <section className="operations crd-root">
+      <header className="page-head crd-page-head">
+        <div className="adm-page-head-text">
+          <h1>{t('map.title')}</h1>
+          <p>
+            {t('crd.ops.subtitle')} · {t('common.updated')} ·{' '}
+            <Id>{feed.updatedAt ? fmtTime(feed.updatedAt.toISOString()) : '—'}</Id>
+          </p>
+        </div>
+        <div className="adm-page-actions">
+          <button className="adm-btn adm-btn-secondary adm-btn-sm" disabled={feed.loading} onClick={refresh}>
+            <RefreshCw size={15} className={feed.loading ? 'crd-spin' : ''} />
             {t('common.refresh')}
           </button>
         </div>
@@ -261,15 +272,62 @@ export default function Operations({ org, me }: { org: string; me: Me }) {
       {feed.loading && !feed.data && <Loading />}
       {feed.data && !feed.error && (
         <>
-          <div className="metrics">
+          <div className="metrics crd-ops-metrics">
             {metrics.map((m) => (
-              <button key={m.key} onClick={() => change({ ...defaults, ...m.patch })}>
+              <button
+                key={m.key}
+                type="button"
+                aria-pressed={m.active}
+                className={`crd-ops-kpi ${m.active ? 'is-active' : ''} ${m.value > 0 && (m.key === 'sos' || m.key === 'critical') ? 'is-alert' : m.value > 0 && m.key === 'unassigned' ? 'is-warn' : ''}`}
+                onClick={() => change(m.active ? defaults : { ...defaults, ...m.patch })}
+              >
+                <span className="crd-ops-kpi-label">{t('op.' + m.key)}</span>
                 <strong>{m.value}</strong>
-                {t('op.' + m.key)}
               </button>
             ))}
           </div>
-          <div className="card monitor">
+
+          {totals.data && summary && (
+            <div className="crd-ops-queue-strip" aria-label={t('space.list')}>
+              <span className="crd-ops-strip-title">{t('space.list')}</span>
+              <div className="crd-ops-strip-links">
+                <a href="#/coverage">
+                  <span>{t('space.open')}</span>
+                  <b>
+                    {summary.outstanding.reduce((sum, row) => sum + row.lines, 0) +
+                      summary.open_service_lines +
+                      summary.unknown_quantity_lines}
+                  </b>
+                </a>
+                <a href="#/contributions?queue=review">
+                  <span>{t('space.review')}</span>
+                  <b>{totals.data.offers}</b>
+                </a>
+                <a href="#/resources">
+                  <span>{t('cov.availableVol')}</span>
+                  <b>{summary.available_volunteers}</b>
+                </a>
+                <a href="#/families">
+                  <span>{t('space.reach')}</span>
+                  <b>{summary.reached_households}</b>
+                </a>
+                {stockAccess && (
+                  <>
+                    <a href="#/warehouse?section=alerts">
+                      <span>{t('space.alerts')}</span>
+                      <b>{totals.data.alerts}</b>
+                    </a>
+                    <a href="#/transfers">
+                      <span>{t('space.pending')}</span>
+                      <b>{totals.data.transfers}</b>
+                    </a>
+                  </>
+                )}
+              </div>
+            </div>
+          )}
+
+          <div className="card adm-panel monitor">
             <div className="map-controls">
               <Field label={t('map.priority')}>
                 <select value={filter.priority} onChange={(e) => change({ priority: e.target.value })}>
@@ -302,14 +360,16 @@ export default function Operations({ org, me }: { org: string; me: Me }) {
                   ))}
                 </select>
               </Field>
-              <button className="secondary" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>
-                <Filter size={16} />
+              <button type="button" className="adm-btn adm-btn-secondary adm-btn-sm" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>
+                <Filter size={15} />
                 {t('map.filters')}
                 {Object.values({ ...filter, priority: '', state: '', type: '' }).filter(Boolean).length || ''}
               </button>
-              <button className="link" onClick={() => change(defaults)}>
-                {t('map.reset')}
-              </button>
+              {hasCustomFilter && (
+                <button type="button" className="adm-btn adm-btn-ghost adm-btn-sm" onClick={() => change(defaults)}>
+                  {t('map.reset')}
+                </button>
+              )}
             </div>
             {expanded && (
               <div className="map-controls advanced">
@@ -421,47 +481,6 @@ export default function Operations({ org, me }: { org: string; me: Me }) {
         </>
       )}
       <ErrorBox error={totals.error} onRetry={refresh} />
-      {totals.data && summary && (
-        <div className="work-queue">
-          <h2>{t('space.list')}</h2>
-          <a href="#/resources">
-            {t('cov.availableVol')}
-            <b>{summary.available_volunteers}</b>
-          </a>
-          <a href="#/families">
-            {t('space.reach')}
-            <b>{summary.reached_households}</b>
-          </a>
-          <a href="#/coverage">
-            {t('space.open')}
-            <b>
-              {summary.outstanding.reduce((sum, row) => sum + row.lines, 0) +
-                summary.open_service_lines +
-                summary.unknown_quantity_lines}
-            </b>
-          </a>
-          <a href="#/contributions?queue=review">
-            {t('space.review')}
-            <b>{totals.data.offers}</b>
-          </a>
-          {stockAccess ? (
-            <>
-              <a href="#/warehouse">
-                {t('space.alerts')}
-                <b>{totals.data.alerts}</b>
-              </a>
-              <a href="#/transfers">
-                {t('space.pending')}
-                <b>{totals.data.transfers}</b>
-              </a>
-            </>
-          ) : (
-            <p>
-              {t('space.alerts')} · {t('space.pending')} — {t('space.noStock')}
-            </p>
-          )}
-        </div>
-      )}
     </section>
   )
 }

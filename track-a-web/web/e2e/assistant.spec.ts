@@ -38,14 +38,14 @@ test('review and submit a multilingual donation through the existing form', asyn
   await expect(form.getByRole('list')).toContainText('48')
   expect(requests).toHaveLength(0)
   await form.getByRole('button', { name: 'Submit donation offer' }).click()
-  await expect(page.locator('article.donation').first()).toContainText('48')
+  await expect(page.locator('article[id^=donation-]').first()).toContainText('48')
   expect(requests).toHaveLength(1)
   await page.getByRole('link', { name: 'Wabel assistant', exact: true }).click()
   await chat.getByRole('button', { name: 'My donations', exact: true }).click()
   await expect(chat.getByText('Workspace records')).toBeVisible()
   await chat.getByRole('button', { name: 'Open record' }).first().click()
   await expect(page).toHaveURL(/record=/)
-  await expect(page.locator('article.donation')).toHaveCount(1)
+  await expect(page.locator('article[id^=donation-]')).toHaveCount(1)
 })
 
 test('Arabic mobile launcher opens the chat page and returns to the workspace', async ({ page }) => {
@@ -123,7 +123,7 @@ test('English donation, quantity correction and handover confirmation', async ({
   await expect(form.getByLabel('Available dates and times')).toHaveValue(/tomorrow morning/)
   await form.getByRole('button', { name: 'Review offer', exact: true }).click()
   await form.getByRole('button', { name: 'Submit donation offer' }).click()
-  await expect(page.locator('article.donation').first()).toContainText('Training Desk')
+  await expect(page.locator('article[id^=donation-]').first()).toContainText('Training Desk')
   console.log('English assisted donation with one correction, elapsed milliseconds', Date.now() - start)
 })
 
@@ -160,7 +160,7 @@ test('compare manual and assisted entry of the same English offer', async ({ pag
     let interactions = 0
     if (mode === 'manual') {
       if (!(await form.isVisible())) {
-        await page.locator('#offer summary').click()
+        await page.getByRole('tab', { name: /Donate physical resources/ }).click()
         interactions++
       }
       await form.locator('select[name$=item]').selectOption({ label: 'Blanket · piece' })
@@ -216,4 +216,51 @@ test('direct chat links respect sign-in and feature availability', async ({ page
   await expect(page.getByRole('textbox')).toHaveCount(0)
   await page.getByRole('link', { name: 'Back to workspace' }).click()
   await expect(page.getByRole('link', { name: 'Wabel assistant', exact: true })).toHaveCount(0)
+})
+
+test('admin can draft a personal donation from the dashboard', async ({ page }) => {
+  await login(page, 'admin')
+  const rail = page.locator('.sidebar')
+  await rail.getByRole('link', { name: 'My contributions' }).click()
+  await page.getByRole('link', { name: 'Wabel assistant', exact: true }).click()
+  const chat = page.getByRole('region', { name: 'Wabel assistant' })
+  await chat.getByRole('textbox').fill('I can donate 4 new blankets, I can deliver to Training Desk Friday morning.')
+  await chat.getByRole('button', { name: 'Send', exact: true }).click()
+  await chat.getByRole('button', { name: 'Review in donation form' }).click()
+  await expect(page.locator('#offer form').getByLabel('Quantity', { exact: true })).toHaveValue('4')
+  await expect(rail.getByRole('link', { name: 'Associations', exact: true })).toBeVisible()
+})
+
+test('warehouse transfer draft opens the proposal with both sites and quantity', async ({ page }) => {
+  await login(page, 'store.atlas')
+  await page.getByRole('link', { name: 'Wabel assistant', exact: true }).click()
+  const chat = page.getByRole('region', { name: 'Wabel assistant' })
+  await chat.getByRole('textbox').fill('Draft a transfer of 4 blankets from Atlas depot to Amel depot')
+  await chat.getByRole('button', { name: 'Send', exact: true }).click()
+  await chat.getByRole('button', { name: 'Review in form' }).click()
+  const form = page.locator('#proposal')
+  await expect(form.getByLabel('Source warehouse').locator('option:checked')).toHaveText('Atlas depot')
+  await expect(form.getByLabel('Receiving warehouse').locator('option:checked')).toHaveText('Amel depot')
+  await expect(form.getByLabel('Quantity')).toHaveValue('4')
+  await expect(form.locator('[name=product] option:checked')).toHaveText('Blanket (piece)')
+  await form.getByRole('button', { name: 'Request transfer' }).click()
+  await expect(page.getByRole('heading', { name: 'Blanket · Atlas depot → Amel depot' })).toBeVisible()
+  await expect(page.locator('.adm-panel-head').getByText('Awaiting destination approval')).toBeVisible()
+})
+
+test('coordinator assessment draft opens the dashboard with editable observations', async ({ page }) => {
+  await login(page, 'coord.atlas')
+  await page.getByRole('link', { name: 'Wabel assistant', exact: true }).click()
+  const chat = page.getByRole('region', { name: 'Wabel assistant' })
+  await chat.getByRole('textbox').fill('Draft an assessment. Already received 2 blankets, still need 3 blankets.')
+  await chat.getByRole('button', { name: 'Send', exact: true }).click()
+  await chat.getByRole('button', { name: 'Review in form' }).click()
+  const assessment = page.locator('details#assessment')
+  await expect(assessment).toHaveAttribute('open', '')
+  await expect(assessment.getByLabel('Field observations')).toHaveValue(/still need 3 blankets/)
+  await expect(assessment.locator('[name=product] option:checked')).toHaveText('Blanket · piece')
+  await expect(assessment.getByLabel('Quantity', {exact: true})).toHaveValue('3')
+  await assessment.locator('select[name=area]').selectOption({label:'Hall Quarter'})
+  await assessment.getByRole('button', { name: 'Submit assessment' }).click()
+  await expect(assessment.getByRole('status')).toContainText('Saved')
 })

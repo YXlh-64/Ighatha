@@ -1,9 +1,31 @@
-import {RequestReservation} from './StockRequests'
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { ArrowLeft, RefreshCw } from 'lucide-react'
 import { api, newId } from '../api'
-import { Empty, ErrorBox, Field, Flag, Id, Loading, SeverityBadge, StateBadge, useAreaName, useLoad, UserText } from '../components'
+import {
+  Empty,
+  ErrorBox,
+  Field,
+  Flag,
+  Id,
+  Loading,
+  SeverityBadge,
+  StateBadge,
+  useAreaName,
+  useLoad,
+  UserText,
+} from '../components'
 import { useI18n } from '../i18n'
-import type { Area, IncidentDetail as Detail, Item, Me, NeedRow, Org, VolunteerRow, WarehouseRow } from '../types'
+import type {
+  Area,
+  IncidentDetail as Detail,
+  Item,
+  Me,
+  NeedRow,
+  Org,
+  VolunteerRow,
+  WarehouseRow,
+} from '../types'
+import { RequestReservation } from './StockRequests'
 
 const SEVERITIES = ['critical', 'high', 'normal'] as const
 const SKILLS = ['delivery', 'driving', 'first_aid', 'medical', 'assessment', 'repair', 'childcare', 'rescue']
@@ -42,7 +64,10 @@ export default function IncidentDetail({ id, me }: { id: string; me: Me }) {
   const detail = useLoad((s) => api.get<Detail>(`/incidents/${id}`, undefined, s), [id], 10000)
   const areas = useLoad((s) => api.get<Area[]>('/areas', undefined, s), [])
   const items = useLoad((s) => api.get<Item[]>('/items', undefined, s), [])
-  const warehouses = useLoad((s) => me.warehouse_ids.length ? api.get<WarehouseRow[]>('/warehouses', undefined, s) : Promise.resolve([]), [id])
+  const warehouses = useLoad(
+    (s) => (me.warehouse_ids.length ? api.get<WarehouseRow[]>('/warehouses', undefined, s) : Promise.resolve([])),
+    [id],
+  )
   const reloadAll = () => {
     detail.reload()
     warehouses.reload()
@@ -67,7 +92,8 @@ export default function IncidentDetail({ id, me }: { id: string; me: Me }) {
         <ul>
           {d.needs.map((n) => (
             <li key={n.id}>
-              <UserText as="span" text={n.original_label} /> — {t('det.need.still')} <Id>{n.still_needed ?? '?'}</Id> {n.unit ?? ''}
+              <UserText as="span" text={n.original_label} /> — {t('det.need.still')} <Id>{n.still_needed ?? '?'}</Id>{' '}
+              {n.unit ?? ''}
             </li>
           ))}
         </ul>
@@ -76,28 +102,45 @@ export default function IncidentDetail({ id, me }: { id: string; me: Me }) {
   }
 
   return (
-    <section className="detail">
-      <a href="#/inbox" className="back">
-        <span className="forward">←</span> {t('det.back')}
-      </a>
-      <header className="page-head">
-        <h1>
-          <Id>{d.public_ref}</Id>
-        </h1>
-          {d.mesh && d.people != null && <p>{t('mesh.people')} <Id>{d.people}</Id>
-            {d.reported_condition && <> · {t('mesh.condition')} {t(`condition.${d.reported_condition}`)}</>}</p>}
-        <div className="row">
+    <section className="detail crd-root">
+      <div className="crd-breadcrumb">
+        <a href="#/inbox" className="back">
+          <ArrowLeft size={15} className="forward" aria-hidden="true" />
+          {t('det.back')}
+        </a>
+      </div>
+
+      <header className="page-head crd-detail-head">
+        <div>
+          <h1>
+            <Id>{d.public_ref}</Id>
+          </h1>
+          {d.mesh && d.people != null && (
+            <p className="small muted">
+              {t('mesh.people')} <Id>{d.people}</Id>
+              {d.reported_condition && (
+                <>
+                  {' '}
+                  · {t('mesh.condition')} {t(`condition.${d.reported_condition}`)}
+                </>
+              )}
+            </p>
+          )}
+        </div>
+        <div className="row crd-detail-badges">
           <StateBadge state={d.state} />
           <SeverityBadge severity={d.reviewed_severity ?? d.reported_severity} reviewed={!!d.reviewed_severity} />
           {d.needs_review && <Flag kind="review" />}
           {d.needs_reconcile && <Flag kind="reconcile" />}
           {d.stale && <Flag kind="stale" />}
           {d.cancellation_status === 'requested' && <Flag kind="cancel" />}
-          <button type="button" className="secondary" onClick={reloadAll}>
+          <button type="button" className="adm-btn adm-btn-secondary adm-btn-sm" onClick={reloadAll}>
+            <RefreshCw size={14} aria-hidden="true" />
             {t('common.refresh')}
           </button>
         </div>
       </header>
+
       {detail.error ? <ErrorBox error={detail.error} onRetry={detail.reload} /> : null}
       {d.review_note && (
         <p className="alert alert-warn">
@@ -105,17 +148,76 @@ export default function IncidentDetail({ id, me }: { id: string; me: Me }) {
         </p>
       )}
 
-      <div className="cols">
-        <div className="card">
+      <nav className="crd-jump-bar" aria-label={t('map.selection')}>
+        <button
+          type="button"
+          className="crd-jump-btn"
+          onClick={() => document.getElementById('case-overview')?.scrollIntoView({ behavior: 'smooth', block: 'start' })}
+        >
+          {t('det.original')}
+        </button>
+        <button
+          type="button"
+          className="crd-jump-btn"
+          onClick={() => document.getElementById('case-needs')?.scrollIntoView({ behavior: 'smooth', block: 'start' })}
+        >
+          {t('det.needs')} ({d.needs.length})
+        </button>
+        <button
+          type="button"
+          className="crd-jump-btn"
+          onClick={() => document.getElementById('case-tasks')?.scrollIntoView({ behavior: 'smooth', block: 'start' })}
+        >
+          {t('det.tasks')} ({d.tasks.length})
+        </button>
+        <button
+          type="button"
+          className="crd-jump-btn"
+          onClick={() => document.getElementById('case-deliveries')?.scrollIntoView({ behavior: 'smooth', block: 'start' })}
+        >
+          {t('del.posted')}
+        </button>
+        {!closed && (
+          <button
+            type="button"
+            className="crd-jump-btn"
+            onClick={() => document.getElementById('case-actions')?.scrollIntoView({ behavior: 'smooth', block: 'start' })}
+          >
+            {t('det.actions')}
+          </button>
+        )}
+        <button
+          type="button"
+          className="crd-jump-btn"
+          onClick={() => document.getElementById('case-timeline')?.scrollIntoView({ behavior: 'smooth', block: 'start' })}
+        >
+          {t('det.timeline')}
+        </button>
+      </nav>
+
+      <div id="case-overview" className="cols">
+        <div className="card adm-panel">
           <h2>{t('det.original')}</h2>
-          <UserText text={d.original_text} />
-          {d.accessibility && <p>{t('field.accessibility')} · <bdi>{d.accessibility}</bdi></p>}
+          <div className="crd-report-quote">
+            <UserText text={d.original_text} />
+          </div>
+          {d.accessibility && (
+            <p>
+              {t('field.accessibility')} · <bdi>{d.accessibility}</bdi>
+            </p>
+          )}
           <dl className="meta">
             <dt>{t('inbox.col.source')}</dt>
             <dd>{t(`src.${d.source}`)}</dd>
             <dt>{t('inbox.col.area')}</dt>
             <dd>
-              {d.fix_at && <><Id>{fmtTime(d.fix_at)}</Id> · </>}{areaName(d.area)} {d.landmark && <UserText as="span" text={`· ${d.landmark}`} />} <span className="muted small">({t(`loc.${d.location_quality ?? 'unknown'}`)})</span>
+              {d.fix_at && (
+                <>
+                  <Id>{fmtTime(d.fix_at)}</Id> ·{' '}
+                </>
+              )}
+              {areaName(d.area)} {d.landmark && <UserText as="span" text={`· ${d.landmark}`} />}{' '}
+              <span className="muted small">({t(`loc.${d.location_quality ?? 'unknown'}`)})</span>
             </dd>
             {d.lat != null && (
               <>
@@ -159,44 +261,57 @@ export default function IncidentDetail({ id, me }: { id: string; me: Me }) {
             <dd>{d.family ? <Id>{d.family.opaque_ref}</Id> : '—'}</dd>
           </dl>
           {d.family_history && d.family_history.length > 0 && (
-            <>
+            <div className="crd-subblock">
               <h3>{t('det.familyHistory')}</h3>
-              <ul>
+              <ul className="crd-history-chips">
                 {d.family_history.map((h) => (
                   <li key={h.id}>
-                    <a href={`#/incidents/${h.id}`}>
+                    <a href={`#/incidents/${h.id}`} className="crd-case-link">
                       <Id>{h.public_ref}</Id>
                     </a>{' '}
                     <StateBadge state={h.state} />
                   </li>
                 ))}
               </ul>
-            </>
+            </div>
           )}
         </div>
         {!closed && <TriageForm d={d} areas={areas.data ?? []} me={me} onDone={reloadAll} />}
       </div>
 
-      <PostedDeliveries d={d} onDone={reloadAll}/>
-      <NeedsSection d={d} items={items.data ?? []} warehouses={warehouses.data ?? []} closed={closed} onDone={reloadAll} />
-      <TasksSection d={d} closed={closed} onDone={reloadAll} />
-      {!closed && <ActionsSection d={d} onDone={reloadAll} />}
+      <div id="case-needs">
+        <NeedsSection d={d} items={items.data ?? []} warehouses={warehouses.data ?? []} closed={closed} onDone={reloadAll} />
+      </div>
+      <div id="case-tasks">
+        <TasksSection d={d} closed={closed} onDone={reloadAll} />
+      </div>
+      <div id="case-deliveries">
+        <PostedDeliveries d={d} onDone={reloadAll} />
+      </div>
 
-      <div className="card">
-        <h2>{t('det.timeline')}</h2>
-        <ol className="timeline">
-          {(d.timeline ?? []).map((e, i) => (
-            <li key={i}>
-              <Id>{fmtTime(e.at)}</Id> · <strong>{e.action}</strong> · {e.actor ?? 'system'}
-              {e.reason && (
-                <>
-                  {' '}
-                  — <UserText as="span" text={e.reason} />
-                </>
-              )}
-            </li>
-          ))}
-        </ol>
+      <div className={closed ? 'crd-stack' : 'crd-two-col'}>
+        {!closed && (
+          <div id="case-actions">
+            <ActionsSection d={d} onDone={reloadAll} />
+          </div>
+        )}
+
+        <div id="case-timeline" className="card adm-panel">
+          <h2>{t('det.timeline')}</h2>
+          <ol className="timeline">
+            {(d.timeline ?? []).map((e, i) => (
+              <li key={i}>
+                <Id>{fmtTime(e.at)}</Id> · <strong>{e.action}</strong> · {e.actor ?? 'system'}
+                {e.reason && (
+                  <>
+                    {' '}
+                    — <UserText as="span" text={e.reason} />
+                  </>
+                )}
+              </li>
+            ))}
+          </ol>
+        </div>
       </div>
     </section>
   )
@@ -213,7 +328,7 @@ function TriageForm({ d, areas, me, onDone }: { d: Detail; areas: Area[]; me: Me
   const [areaId, setAreaId] = useState(d.area?.id ?? '')
   const [familyId, setFamilyId] = useState(d.family?.id ?? '')
   const [grant, setGrant] = useState('')
-  const [target,setTarget] = useState('')
+  const [target, setTarget] = useState('')
   const base = useBaseVersion(d.version, dirty)
   const m = useMutation(() => {
     setDirty(false)
@@ -224,11 +339,13 @@ function TriageForm({ d, areas, me, onDone }: { d: Detail; areas: Area[]; me: Me
     setDirty(true)
     f(v)
   }
-  const grantable = (orgs.data ?? []).filter((o) => me.coordinator_orgs.includes(o.id) && o.id !== d.intake_org?.id && !d.grants?.some((g) => g.id === o.id))
+  const grantable = (orgs.data ?? []).filter(
+    (o) => me.coordinator_orgs.includes(o.id) && o.id !== d.intake_org?.id && !d.grants?.some((g) => g.id === o.id),
+  )
 
   return (
     <form
-      className="card"
+      className="card adm-panel"
       onSubmit={(e) => {
         e.preventDefault()
         m.run(() =>
@@ -245,7 +362,8 @@ function TriageForm({ d, areas, me, onDone }: { d: Detail; areas: Area[]; me: Me
     >
       <h2>{t('det.triage')}</h2>
       <p className="small muted">
-        {t('det.reported')}: {d.reported_severity ? t(`sev.${d.reported_severity}`) : '—'} · {t('det.reviewed')}: {d.reviewed_severity ? t(`sev.${d.reviewed_severity}`) : '—'}
+        {t('det.reported')}: {d.reported_severity ? t(`sev.${d.reported_severity}`) : '—'} · {t('det.reviewed')}:{' '}
+        {d.reviewed_severity ? t(`sev.${d.reviewed_severity}`) : '—'}
       </p>
       <fieldset className="radios">
         <legend>{t('det.reviewed')}</legend>
@@ -256,26 +374,28 @@ function TriageForm({ d, areas, me, onDone }: { d: Detail; areas: Area[]; me: Me
           </label>
         ))}
       </fieldset>
-      <Field label={t('inbox.filter.area')}>
-        <select value={areaId} onChange={(e) => touch(setAreaId)(e.target.value)}>
-          <option value="">—</option>
-          {areas.map((a) => (
-            <option key={a.id} value={a.id}>
-              {areaName(a)}
-            </option>
-          ))}
-        </select>
-      </Field>
-      <Field label={t('det.family')}>
-        <select value={familyId} onChange={(e) => touch(setFamilyId)(e.target.value)}>
-          <option value="">—</option>
-          {(families.data ?? []).map((f) => (
-            <option key={f.id} value={f.id}>
-              {f.opaque_ref}
-            </option>
-          ))}
-        </select>
-      </Field>
+      <div className="grid2">
+        <Field label={t('inbox.filter.area')}>
+          <select value={areaId} onChange={(e) => touch(setAreaId)(e.target.value)}>
+            <option value="">—</option>
+            {areas.map((a) => (
+              <option key={a.id} value={a.id}>
+                {areaName(a)}
+              </option>
+            ))}
+          </select>
+        </Field>
+        <Field label={t('det.family')}>
+          <select value={familyId} onChange={(e) => touch(setFamilyId)(e.target.value)}>
+            <option value="">—</option>
+            {(families.data ?? []).map((f) => (
+              <option key={f.id} value={f.id}>
+                {f.opaque_ref}
+              </option>
+            ))}
+          </select>
+        </Field>
+      </div>
       {grantable.length > 0 && (
         <Field label={t('det.grant')}>
           <select value={grant} onChange={(e) => touch(setGrant)(e.target.value)}>
@@ -291,28 +411,68 @@ function TriageForm({ d, areas, me, onDone }: { d: Detail; areas: Area[]; me: Me
       <Field label={t('common.reason')}>
         <input dir="auto" required maxLength={300} value={reason} onChange={(e) => touch(setReason)(e.target.value)} />
       </Field>
-      <button type="submit" disabled={m.busy}>
+      <button type="submit" className="adm-btn adm-btn-primary" disabled={m.busy}>
         {t('det.triage.submit')}
       </button>
-      {d.intake_org && me.coordinator_orgs.includes(d.intake_org.id) && <details><summary>{t('handoff.offer')}</summary>
-        <Field label={t('admin.orgs')}><select value={target} onChange={e=>setTarget(e.target.value)}><option value="">—</option>
-          {orgs.data?.filter(o=>o.id!==d.intake_org?.id).map(o=><option key={o.id} value={o.id}>{o.name}</option>)}</select></Field>
-        <button type="button" disabled={m.busy || !reason.trim() || !target} onClick={()=>m.run(()=>api.post(`/incidents/${d.id}/handoff`,
-          {expected_version:base,reason,target_org:target}))}>{t('handoff.offer')}</button></details>}
+      {d.intake_org && me.coordinator_orgs.includes(d.intake_org.id) && (
+        <details className="crd-inline-details">
+          <summary>{t('handoff.offer')}</summary>
+          <Field label={t('admin.orgs')}>
+            <select value={target} onChange={(e) => setTarget(e.target.value)}>
+              <option value="">—</option>
+              {orgs.data
+                ?.filter((o) => o.id !== d.intake_org?.id)
+                .map((o) => (
+                  <option key={o.id} value={o.id}>
+                    {o.name}
+                  </option>
+                ))}
+            </select>
+          </Field>
+          <button
+            type="button"
+            className="adm-btn adm-btn-secondary adm-btn-sm"
+            disabled={m.busy || !reason.trim() || !target}
+            onClick={() =>
+              m.run(() =>
+                api.post(`/incidents/${d.id}/handoff`, {
+                  expected_version: base,
+                  reason,
+                  target_org: target,
+                }),
+              )
+            }
+          >
+            {t('handoff.offer')}
+          </button>
+        </details>
+      )}
       <ErrorBox error={m.error} onReload={() => (setDirty(false), m.clear(), onDone())} />
     </form>
   )
 }
 
-function NeedsSection({ d, items, warehouses, closed, onDone }: { d: Detail; items: Item[]; warehouses: WarehouseRow[]; closed: boolean; onDone: () => void }) {
+function NeedsSection({
+  d,
+  items,
+  warehouses,
+  closed,
+  onDone,
+}: {
+  d: Detail
+  items: Item[]
+  warehouses: WarehouseRow[]
+  closed: boolean
+  onDone: () => void
+}) {
   const { t, lang } = useI18n()
   const itemName = (i: { name: string; name_ar: string }) => (lang === 'ar' && i.name_ar ? i.name_ar : i.name)
   return (
-    <div className="card">
+    <div className="card adm-panel">
       <h2>{t('det.needs')}</h2>
       {d.needs.length === 0 && <Empty />}
-      <div className="table-wrap">
-        <table className="needs">
+      <div className="table-wrap adm-table-wrap">
+        <table className="needs adm-table">
           <thead>
             <tr>
               <th>{t('req.label')}</th>
@@ -327,12 +487,20 @@ function NeedsSection({ d, items, warehouses, closed, onDone }: { d: Detail; ite
           </thead>
           <tbody>
             {d.needs.map((n) => (
-              <NeedRowView key={n.id} n={n} items={items} warehouses={warehouses} closed={closed} onDone={onDone} itemName={itemName} />
+              <NeedRowView
+                key={n.id}
+                n={n}
+                items={items}
+                warehouses={warehouses}
+                closed={closed}
+                onDone={onDone}
+                itemName={itemName}
+              />
             ))}
           </tbody>
         </table>
       </div>
-      {!closed && <RequestReservation needs={d.needs}/>}
+      {!closed && <RequestReservation needs={d.needs} />}
       {d.reservations.length > 0 && <Reservations d={d} warehouses={warehouses} onDone={onDone} />}
       {!closed && <AddNeed incidentId={d.id} items={items} onDone={onDone} itemName={itemName} />}
     </div>
@@ -369,13 +537,15 @@ function NeedRowView({
   const lots = useMemo(
     () =>
       warehouses.flatMap((w) =>
-        w.lots.filter((l) => l.item_id === n.item?.id && l.available > 0).map((l) => ({ ...l, warehouse: w.name, org: w.org })),
+        w.lots
+          .filter((l) => l.item_id === n.item?.id && l.available > 0)
+          .map((l) => ({ ...l, warehouse: w.name, org: w.org })),
       ),
     [warehouses, n.item?.id],
   )
   const [lotId, setLotId] = useState('')
   const [rqty, setRqty] = useState('')
-  const reservationKey = useMemo(newId,[n.id,n.version,lotId,rqty])
+  const reservationKey = useMemo(newId, [n.id, n.version, lotId, rqty])
 
   const save = (review_status?: string) =>
     m.run(() =>
@@ -410,13 +580,17 @@ function NeedRowView({
           <Id>{n.quantity ?? '?'}</Id> {n.unit}
         </td>
         <td>
-          <Id>{n.delivered}</Id>
+          <span className="crd-num-delivered">
+            <Id>{n.delivered}</Id>
+          </span>
         </td>
         <td>
-          <Id>{n.reserved}</Id>
+          <span className="crd-num-reserved">
+            <Id>{n.reserved}</Id>
+          </span>
         </td>
         <td>
-          <strong>
+          <strong className={n.still_needed && n.still_needed > 0 ? 'crd-num-remaining' : ''}>
             <Id>{n.still_needed ?? '?'}</Id>
           </strong>
         </td>
@@ -431,7 +605,7 @@ function NeedRowView({
               <button type="button" className="link" onClick={() => setEditing((v) => !v)}>
                 {t('det.need.edit')}
               </button>
-              {warehouses.length>0 && n.review_status === 'confirmed' && n.item && (n.open_to_allocation ?? 0) > 0 && (
+              {warehouses.length > 0 && n.review_status === 'confirmed' && n.item && (n.open_to_allocation ?? 0) > 0 && (
                 <button type="button" className="link" onClick={() => setReserving((v) => !v)}>
                   {t('det.need.reserve')}
                 </button>
@@ -508,7 +682,14 @@ function NeedRowView({
                 </select>
               </Field>
               <Field label={t('req.qty')}>
-                <input type="number" min={1} max={n.open_to_allocation ?? undefined} required value={rqty} onChange={(e) => setRqty(e.target.value)} />
+                <input
+                  type="number"
+                  min={1}
+                  max={n.open_to_allocation ?? undefined}
+                  required
+                  value={rqty}
+                  onChange={(e) => setRqty(e.target.value)}
+                />
               </Field>
               <div className="field">
                 <button type="submit" disabled={m.busy}>
@@ -524,28 +705,38 @@ function NeedRowView({
   )
 }
 
-function Reservations({ d, warehouses, onDone }: { d: Detail; warehouses:WarehouseRow[]; onDone: () => void }) {
+function Reservations({ d, warehouses, onDone }: { d: Detail; warehouses: WarehouseRow[]; onDone: () => void }) {
   const { t } = useI18n()
   const m = useMutation(onDone)
   const label = (needId: string) => d.needs.find((n) => n.id === needId)?.original_label ?? ''
   return (
-    <>
+    <div className="crd-subblock">
       <h3>{t('det.reservations')}</h3>
       <ul className="reservations">
         {d.reservations.map((r) => (
           <li key={r.id} className={r.needs_release ? 'warn' : ''}>
-            <UserText as="span" text={label(r.need_id)} /> · {r.warehouse} ·{' '}
+            <UserText as="span" text={label(r.need_id)} /> · <strong>{r.warehouse}</strong> ·{' '}
             <Id>
               {r.allocated} / {r.consumed} / {r.released}
             </Id>{' '}
             ({t('res.reserved')} <Id>{r.remaining}</Id>)
             {r.needs_release && <Flag kind="stale" />}
-            {r.remaining > 0 && warehouses.some(w=>w.id===r.warehouse_id) && (
+            {r.remaining > 0 && warehouses.some((w) => w.id === r.warehouse_id) && (
               <button
                 type="button"
                 className="link"
                 disabled={m.busy}
-                onClick={() => window.confirm(t('space.confirm')) && m.run(() => api.post('/stock/movements', { kind: 'release', reservation_id: r.id, quantity: r.remaining, reason: 'released by coordinator' }))}
+                onClick={() =>
+                  window.confirm(t('space.confirm')) &&
+                  m.run(() =>
+                    api.post('/stock/movements', {
+                      kind: 'release',
+                      reservation_id: r.id,
+                      quantity: r.remaining,
+                      reason: 'released by coordinator',
+                    }),
+                  )
+                }
               >
                 {t('det.release')}
               </button>
@@ -554,11 +745,21 @@ function Reservations({ d, warehouses, onDone }: { d: Detail; warehouses:Warehou
         ))}
       </ul>
       <ErrorBox error={m.error} />
-    </>
+    </div>
   )
 }
 
-function AddNeed({ incidentId, items, onDone, itemName }: { incidentId: string; items: Item[]; onDone: () => void; itemName: (i: { name: string; name_ar: string }) => string }) {
+function AddNeed({
+  incidentId,
+  items,
+  onDone,
+  itemName,
+}: {
+  incidentId: string
+  items: Item[]
+  onDone: () => void
+  itemName: (i: { name: string; name_ar: string }) => string
+}) {
   const { t } = useI18n()
   const [open, setOpen] = useState(false)
   const [label, setLabel] = useState('')
@@ -575,17 +776,26 @@ function AddNeed({ incidentId, items, onDone, itemName }: { incidentId: string; 
   })
   if (!open)
     return (
-      <button type="button" className="secondary" onClick={() => setOpen(true)}>
-        + {t('det.need.add')}
-      </button>
+      <div className="crd-subblock">
+        <button type="button" className="secondary" onClick={() => setOpen(true)}>
+          + {t('det.need.add')}
+        </button>
+      </div>
     )
   return (
     <form
-      className="add-need"
+      className="add-need crd-subblock"
       onSubmit={(e) => {
         e.preventDefault()
         m.run(() =>
-          api.post('/needs', { incident_id: incidentId, kind, category, label, item_id: itemId || null, quantity: qty ? Number(qty) : null }),
+          api.post('/needs', {
+            incident_id: incidentId,
+            kind,
+            category,
+            label,
+            item_id: itemId || null,
+            quantity: qty ? Number(qty) : null,
+          }),
         )
       }}
     >
@@ -651,88 +861,176 @@ function AddNeed({ incidentId, items, onDone, itemName }: { incidentId: string; 
 function TasksSection({ d, closed, onDone }: { d: Detail; closed: boolean; onDone: () => void }) {
   const { t, fmtTime } = useI18n()
   const [skill, setSkill] = useState('delivery')
-  const [proposalId,setProposalId]=useState(''),[role,setRole]=useState('primary'),[needId,setNeedId]=useState('')
-  const proposal=d.tasks.find(x=>x.id===proposalId && x.state==='proposed')
+  const [proposalId, setProposalId] = useState('')
+  const [role, setRole] = useState('primary')
+  const [needId, setNeedId] = useState('')
+  const proposal = d.tasks.find((x) => x.id === proposalId && x.state === 'proposed')
   const [reason, setReason] = useState('')
-  const assignmentKey = useMemo(newId,[d.id,d.version,skill,reason,proposalId,role,needId])
-  const vols = useLoad((s) => api.get<VolunteerRow[]>('/volunteers', { incident_id: d.id, skill }, s), [d.id, skill, d.version])
+  const assignmentKey = useMemo(newId, [d.id, d.version, skill, reason, proposalId, role, needId])
+  const vols = useLoad(
+    (s) => api.get<VolunteerRow[]>('/volunteers', { incident_id: d.id, skill }, s),
+    [d.id, skill, d.version],
+  )
   const m = useMutation(() => {
-    setReason('');setProposalId('')
+    setReason('')
+    setProposalId('')
     onDone()
     vols.reload()
   })
-  const activePrimary = d.tasks.find((x) => x.role === 'primary' && ['assigned', 'accepted', 'in_progress', 'reassign_requested'].includes(x.state))
+  const activePrimary = d.tasks.find(
+    (x) => x.role === 'primary' && ['assigned', 'accepted', 'in_progress', 'reassign_requested'].includes(x.state),
+  )
   const [dirty, setDirty] = useState(false)
   const base = useBaseVersion(d.version, dirty)
   useEffect(() => setDirty(false), [d.id])
 
   return (
-    <div className="card">
+    <div className="card adm-panel">
       <h2>{t('det.tasks')}</h2>
       {d.tasks.length === 0 ? (
         <Empty />
       ) : (
-        <ul className="timeline tasks">
-          {d.tasks.map((x) => (
-            <li key={x.id}>
-              <strong>{x.assignee_name??t('task.proposed')}</strong> · {t('task.'+x.role,x.role)} · {t('skill.'+x.skill,x.skill)} · <span className={`badge task-${x.state}`}>{t(`task.${x.state}`)}</span> · <Id>{fmtTime(x.updated_at)}</Id>
-              {x.reason && (
-                <div className="small muted">
-                  {t('common.reason')}: <UserText as="span" text={x.reason} />
+        <ul className="timeline tasks crd-mission-list">
+          {d.tasks.map((x) => {
+            const alert = x.state === 'reassign_requested' || x.state === 'failed'
+            return (
+              <li key={x.id} className={alert ? 'crd-mission-alert' : ''}>
+                <div className="crd-mission-head">
+                  <div>
+                    <strong>{x.assignee_name ?? t('task.proposed')}</strong> · {t('task.' + x.role, x.role)} ·{' '}
+                    {t('skill.' + x.skill, x.skill)}
+                  </div>
+                  <div className="row tight">
+                    <span className={`badge task-${x.state}`}>{t(`task.${x.state}`)}</span>
+                    <span className="small muted">
+                      <Id>{fmtTime(x.updated_at)}</Id>
+                    </span>
+                  </div>
                 </div>
-              )}
-              {!closed && ['proposed','assigned','accepted','in_progress','reassign_requested'].includes(x.state) &&
-                <details><summary>{t('task.cancelMission')}</summary><form onSubmit={e=>{
-                  e.preventDefault();const note=new FormData(e.currentTarget).get('reason')
-                  if(window.confirm(t('perm.confirm'))) m.run(()=>api.post(`/incidents/${d.id}/missions/${x.id}/cancel`,{expected_version:x.version,reason:note}))
-                }}><Field label={t('common.reason')}><input name="reason" required maxLength={300}/></Field>
-                  <button className="danger" disabled={m.busy}>{t('task.cancelMission')}</button></form></details>}
-              {x.outcome && (
-                <div className="small">
-                  {t('det.outcome')}: <UserText as="span" text={x.outcome} />
-                </div>
-              )}
-            </li>
-          ))}
+                {x.reason && (
+                  <div className="small muted">
+                    {t('common.reason')}: <UserText as="span" text={x.reason} />
+                  </div>
+                )}
+                {!closed && ['proposed', 'assigned', 'accepted', 'in_progress', 'reassign_requested'].includes(x.state) && (
+                  <details className="crd-inline-details">
+                    <summary>{t('task.cancelMission')}</summary>
+                    <form
+                      onSubmit={(e) => {
+                        e.preventDefault()
+                        const note = new FormData(e.currentTarget).get('reason')
+                        if (window.confirm(t('perm.confirm')))
+                          m.run(() =>
+                            api.post(`/incidents/${d.id}/missions/${x.id}/cancel`, {
+                              expected_version: x.version,
+                              reason: note,
+                            }),
+                          )
+                      }}
+                    >
+                      <Field label={t('common.reason')}>
+                        <input name="reason" required maxLength={300} />
+                      </Field>
+                      <button className="danger" disabled={m.busy}>
+                        {t('task.cancelMission')}
+                      </button>
+                    </form>
+                  </details>
+                )}
+                {x.outcome && (
+                  <div className="small">
+                    {t('det.outcome')}: <UserText as="span" text={x.outcome} />
+                  </div>
+                )}
+              </li>
+            )
+          })}
         </ul>
       )}
       {!closed && (
-        <>
+        <div className="crd-subblock">
           <h3>{t('det.assign')}</h3>
           <div className="grid4">
-            <Field label={t('task.proposal')}><select value={proposal?.id??''} onChange={e=>{
-              const next=d.tasks.find(x=>x.id===e.target.value);setProposalId(e.target.value)
-              if(next){setSkill(next.skill);setRole(next.role);setNeedId(next.need_id??'')}
-            }}><option value="">—</option>{d.tasks.filter(x=>x.state==='proposed').map(x=><option key={x.id} value={x.id}>{x.reason} · {t('skill.'+x.skill)}</option>)}</select></Field>
-            <Field label={t('perm.role')}><select disabled={!!proposal} value={role} onChange={e=>setRole(e.target.value)}>
-              <option value="primary">{t('task.primary')}</option><option value="support">{t('task.support')}</option></select></Field>
-            <Field label={t('req.label')}><select value={needId} disabled={!!proposal} onChange={e=>setNeedId(e.target.value)}><option value="">—</option>
-              {d.needs.map(n=><option value={n.id} key={n.id}>{n.original_label}</option>)}</select></Field>
-            <Field label={t('det.assign.skill')}>
-              <select disabled={!!proposal} value={skill} onChange={(e) => setSkill(e.target.value)}>
-                {SKILLS.map((s) => (
-                  <option key={s} value={s}>
-                    {t('skill.'+s,s)}
+            <Field label={t('task.proposal')}>
+              <select
+                value={proposal?.id ?? ''}
+                onChange={(e) => {
+                  const next = d.tasks.find((x) => x.id === e.target.value)
+                  setProposalId(e.target.value)
+                  if (next) {
+                    setSkill(next.skill)
+                    setRole(next.role)
+                    setNeedId(next.need_id ?? '')
+                  }
+                }}
+              >
+                <option value="">—</option>
+                {d.tasks
+                  .filter((x) => x.state === 'proposed')
+                  .map((x) => (
+                    <option key={x.id} value={x.id}>
+                      {x.reason} · {t('skill.' + x.skill)}
+                    </option>
+                  ))}
+              </select>
+            </Field>
+            <Field label={t('perm.role')}>
+              <select disabled={!!proposal} value={role} onChange={(e) => setRole(e.target.value)}>
+                <option value="primary">{t('task.primary')}</option>
+                <option value="support">{t('task.support')}</option>
+              </select>
+            </Field>
+            <Field label={t('req.label')}>
+              <select value={needId} disabled={!!proposal} onChange={(e) => setNeedId(e.target.value)}>
+                <option value="">—</option>
+                {d.needs.map((n) => (
+                  <option value={n.id} key={n.id}>
+                    {n.original_label}
                   </option>
                 ))}
               </select>
             </Field>
-            {(
-              <Field label={t('det.assign.reason')}>
-                <input
-                  dir="auto"
-                  maxLength={300}
-                  value={reason}
-                  onChange={(e) => {
-                    setDirty(true)
-                    setReason(e.target.value)
-                  }}
-                />
-              </Field>
-            )}
+            <Field label={t('det.assign.skill')}>
+              <select disabled={!!proposal} value={skill} onChange={(e) => setSkill(e.target.value)}>
+                {SKILLS.map((s) => (
+                  <option key={s} value={s}>
+                    {t('skill.' + s, s)}
+                  </option>
+                ))}
+              </select>
+            </Field>
+            <Field label={t('det.assign.reason')}>
+              <input
+                dir="auto"
+                maxLength={300}
+                value={reason}
+                onChange={(e) => {
+                  setDirty(true)
+                  setReason(e.target.value)
+                }}
+              />
+            </Field>
           </div>
-          {!proposal && <button className="secondary" disabled={m.busy||!reason.trim()} onClick={()=>m.run(()=>api.post(
-            `/incidents/${d.id}/mission-proposals`,{expected_version:base,skill,role,need_id:needId||null,reason}))}>{t('task.propose')}</button>}
+          {!proposal && (
+            <button
+              type="button"
+              className="secondary"
+              disabled={m.busy || !reason.trim()}
+              onClick={() =>
+                m.run(() =>
+                  api.post(`/incidents/${d.id}/mission-proposals`, {
+                    expected_version: base,
+                    skill,
+                    role,
+                    need_id: needId || null,
+                    reason,
+                  }),
+                )
+              }
+            >
+              {t('task.propose')}
+            </button>
+          )}
           <ul className="volunteers">
             {(vols.data ?? []).map((v) => (
               <li key={v.id} className={v.eligible ? 'eligible' : 'ineligible'}>
@@ -745,21 +1043,38 @@ function TasksSection({ d, closed, onDone }: { d: Detail; closed: boolean; onDon
                 {v.eligible ? (
                   <button
                     type="button"
-                    disabled={m.busy || (!!activePrimary && role==='primary' && !reason.trim())}
+                    disabled={m.busy || (!!activePrimary && role === 'primary' && !reason.trim())}
                     onClick={() =>
-                      window.confirm(t('det.assign')+' · '+v.name+'?') && m.run(() => api.post(`/incidents/${d.id}/assign`, { expected_version: base, volunteer_id: v.id, skill, role, proposal_id:proposal?.id, need_id:needId||null, reason: reason || null }, {idempotencyKey: assignmentKey + v.id}))
+                      window.confirm(t('det.assign') + ' · ' + v.name + '?') &&
+                      m.run(() =>
+                        api.post(
+                          `/incidents/${d.id}/assign`,
+                          {
+                            expected_version: base,
+                            volunteer_id: v.id,
+                            skill,
+                            role,
+                            proposal_id: proposal?.id,
+                            need_id: needId || null,
+                            reason: reason || null,
+                          },
+                          { idempotencyKey: assignmentKey + v.id },
+                        ),
+                      )
                     }
                   >
                     {t('det.assign.submit')}
                   </button>
                 ) : (
-                  <span className="small muted">{v.ineligible_reasons.map(key=>t('eligible.'+key,key)).join(' · ')}</span>
+                  <span className="small muted">
+                    {v.ineligible_reasons.map((key) => t('eligible.' + key, key)).join(' · ')}
+                  </span>
                 )}
               </li>
             ))}
           </ul>
           <ErrorBox error={m.error || vols.error} onReload={() => (setDirty(false), m.clear(), onDone())} />
-        </>
+        </div>
       )}
     </div>
   )
@@ -778,7 +1093,7 @@ function ActionsSection({ d, onDone }: { d: Detail; onDone: () => void }) {
     onDone()
   })
   return (
-    <div className="card">
+    <div className="card adm-panel">
       <h2>{t('det.actions')}</h2>
       <div className="grid2">
         <Field label={t('common.reason')}>
@@ -806,14 +1121,34 @@ function ActionsSection({ d, onDone }: { d: Detail; onDone: () => void }) {
       </div>
       <div className="row">
         {(d.needs_reconcile || d.needs_review || d.stale) && d.reviewed_severity && (
-          <button type="button" className="secondary" disabled={m.busy || !reason.trim()} onClick={() => m.run(() => api.post(`/incidents/${d.id}/reconcile`, { expected_version: base, reason }))}>
+          <button
+            type="button"
+            className="secondary"
+            disabled={m.busy || !reason.trim()}
+            onClick={() => m.run(() => api.post(`/incidents/${d.id}/reconcile`, { expected_version: base, reason }))}
+          >
             {t('det.reconcile')}
           </button>
         )}
-        <button type="button" className="danger" disabled={m.busy || !reason.trim()} onClick={() => window.confirm(t('space.confirm')) && m.run(() => api.post(`/incidents/${d.id}/cancel-confirm`, { expected_version: base, reason }))}>
+        <button
+          type="button"
+          className="danger"
+          disabled={m.busy || !reason.trim()}
+          onClick={() =>
+            window.confirm(t('space.confirm')) &&
+            m.run(() => api.post(`/incidents/${d.id}/cancel-confirm`, { expected_version: base, reason }))
+          }
+        >
           {t('det.cancelConfirm')}
         </button>
-        <button type="button" disabled={m.busy || !outcome.trim()} onClick={() => window.confirm(t('space.confirm')) && m.run(() => api.post(`/incidents/${d.id}/resolve`, { expected_version: base, outcome }))}>
+        <button
+          type="button"
+          disabled={m.busy || !outcome.trim()}
+          onClick={() =>
+            window.confirm(t('space.confirm')) &&
+            m.run(() => api.post(`/incidents/${d.id}/resolve`, { expected_version: base, outcome }))
+          }
+        >
           {t('det.resolve')}
         </button>
       </div>
@@ -823,25 +1158,106 @@ function ActionsSection({ d, onDone }: { d: Detail; onDone: () => void }) {
 }
 
 function PostedDeliveries({ d, onDone }: { d: Detail; onDone: () => void }) {
-  const {t,fmtTime}=useI18n()
-  const [offset,setOffset]=useState(0),[selected,setSelected]=useState(''),[count,setCount]=useState('1'),[why,setWhy]=useState('')
-  type Posted={id:string;label:string;unit:string|null;quantity:number;correctable:number;need_version:number;at:string}
-  const history=useLoad(s=>api.get<{items:Posted[];total:number}>(`/incidents/${d.id}/deliveries`,{offset},s),[d.id,d.version,offset])
-  const m=useMutation(()=>{setSelected('');setWhy('');history.reload();onDone()})
-  const row=history.data?.items.find(r=>r.id===selected)
-  const key=useMemo(newId,[selected,row?.need_version,count,why])
-  return <details className="card"><summary>{t('del.posted')}</summary>
-    <ErrorBox error={history.error||m.error} onReload={history.reload}/>
-    {!history.data && history.loading && <Loading/>}
-    {history.data?.total===0 && <Empty/>}
-    <ul>{history.data?.items.map(r=><li key={r.id} className="row"><Id>{fmtTime(r.at)}</Id><bdi>{r.label}</bdi> · <Id>{r.quantity} {r.unit}</Id>
-      {r.correctable>0 && <button className="secondary" onClick={()=>{setSelected(r.id);setCount('1');setWhy('')}}>{t('del.correct')}</button>}</li>)}</ul>
-    {history.data && history.data.total>25 && <div className="row"><button disabled={!offset} onClick={()=>setOffset(offset-25)}>{t('stock.prev')}</button>
-      <button disabled={offset+25>=history.data.total} onClick={()=>setOffset(offset+25)}>{t('stock.next')}</button></div>}
-    {row && <form onSubmit={e=>{e.preventDefault();if(window.confirm(t('del.confirm'))) m.run(()=>api.post(`/deliveries/${row.id}/correct`,
-      {expected_version:row.need_version,quantity:Number(count),reason:why},{idempotencyKey:key}))}}>
-      <Field label={t('req.qty')}><input required type="number" min={1} max={row.correctable} value={count} onChange={e=>setCount(e.target.value)}/></Field>
-      <Field label={t('common.reason')}><input value={why} required maxLength={300} onChange={e=>setWhy(e.target.value)}/></Field>
-      <button disabled={m.busy||!why.trim()}>{t('del.correct')}</button></form>}
-  </details>
+  const { t, fmtTime } = useI18n()
+  const [offset, setOffset] = useState(0)
+  const [selected, setSelected] = useState('')
+  const [count, setCount] = useState('1')
+  const [why, setWhy] = useState('')
+  type Posted = {
+    id: string
+    label: string
+    unit: string | null
+    quantity: number
+    correctable: number
+    need_version: number
+    at: string
+  }
+  const history = useLoad(
+    (s) => api.get<{ items: Posted[]; total: number }>(`/incidents/${d.id}/deliveries`, { offset }, s),
+    [d.id, d.version, offset],
+  )
+  const m = useMutation(() => {
+    setSelected('')
+    setWhy('')
+    history.reload()
+    onDone()
+  })
+  const row = history.data?.items.find((r) => r.id === selected)
+  const key = useMemo(newId, [selected, row?.need_version, count, why])
+  return (
+    <details className="card adm-panel">
+      <summary className="crd-details-title">{t('del.posted')}</summary>
+      <ErrorBox error={history.error || m.error} onReload={history.reload} />
+      {!history.data && history.loading && <Loading />}
+      {history.data?.total === 0 && <Empty />}
+      <ul className="crd-simple-list">
+        {history.data?.items.map((r) => (
+          <li key={r.id}>
+            <div>
+              <Id>{fmtTime(r.at)}</Id> · <bdi>{r.label}</bdi> ·{' '}
+              <Id>
+                {r.quantity} {r.unit}
+              </Id>
+            </div>
+            {r.correctable > 0 && (
+              <button
+                type="button"
+                className="adm-btn adm-btn-secondary adm-btn-sm"
+                onClick={() => {
+                  setSelected(r.id)
+                  setCount('1')
+                  setWhy('')
+                }}
+              >
+                {t('del.correct')}
+              </button>
+            )}
+          </li>
+        ))}
+      </ul>
+      {history.data && history.data.total > 25 && (
+        <div className="row">
+          <button disabled={!offset} onClick={() => setOffset(offset - 25)}>
+            {t('stock.prev')}
+          </button>
+          <button disabled={offset + 25 >= history.data.total} onClick={() => setOffset(offset + 25)}>
+            {t('stock.next')}
+          </button>
+        </div>
+      )}
+      {row && (
+        <form
+          className="crd-subblock"
+          onSubmit={(e) => {
+            e.preventDefault()
+            if (window.confirm(t('del.confirm')))
+              m.run(() =>
+                api.post(
+                  `/deliveries/${row.id}/correct`,
+                  { expected_version: row.need_version, quantity: Number(count), reason: why },
+                  { idempotencyKey: key },
+                ),
+              )
+          }}
+        >
+          <div className="grid2">
+            <Field label={t('req.qty')}>
+              <input
+                required
+                type="number"
+                min={1}
+                max={row.correctable}
+                value={count}
+                onChange={(e) => setCount(e.target.value)}
+              />
+            </Field>
+            <Field label={t('common.reason')}>
+              <input value={why} required maxLength={300} onChange={(e) => setWhy(e.target.value)} />
+            </Field>
+          </div>
+          <button disabled={m.busy || !why.trim()}>{t('del.correct')}</button>
+        </form>
+      )}
+    </details>
+  )
 }
