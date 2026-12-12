@@ -1,5 +1,5 @@
 <resources>
-    <string name="app_name">Connected Relief</string>
+    <string name="app_name">WABIL</string>
     <string name="channel">Offline relay</string>
     <string name="relaying">Carrying encrypted requests</string>
     <string name="stop">Pause relay</string>

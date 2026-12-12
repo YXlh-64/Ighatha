@@ -6,35 +6,181 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.*
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius as GeoCornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.graphics.drawscope.*
 import androidx.compose.ui.graphics.vector.PathParser
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.*
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.unit.*
 import dz.connectedrelief.protocol.*
 
-val Amber = Color(0xff8a5a00)
-val SoftPine = Color(0xffe6f0ea)
-val SoftBrick = Color(0xfffbeae8)
-val SoftAmber = Color(0xfffdf3df)
-val SoftNeutral = Color(0xffedf1ee)
+val Amber = BurntOrange
+val SoftPine = PaleGreen
+val SoftBrick = Color(0xFFFDF0E6)
+val SoftAmber = Color(0xFFFEF3E8)
+val SoftTeal = Color(0xFFE7F3F5)
+val SoftNeutral = Color(0xFFE6EFEA)
 val LocalArabic = compositionLocalOf { false }
+
+val InterFontFamily =
+    FontFamily(
+        Font(R.font.inter_regular, FontWeight.Normal),
+        Font(R.font.inter_medium, FontWeight.Medium),
+        Font(R.font.inter_semibold, FontWeight.SemiBold),
+        Font(R.font.inter_bold, FontWeight.Bold),
+    )
+
+val IbmPlexSansArabicFontFamily =
+    FontFamily(
+        Font(R.font.ibm_plex_sans_arabic_regular, FontWeight.Normal),
+        Font(R.font.ibm_plex_sans_arabic_medium, FontWeight.Medium),
+        Font(R.font.ibm_plex_sans_arabic_semibold, FontWeight.SemiBold),
+        Font(R.font.ibm_plex_sans_arabic_bold, FontWeight.Bold),
+    )
+
+val AmiriFontFamily =
+    FontFamily(
+        Font(R.font.amiri_regular, FontWeight.Normal),
+        Font(R.font.amiri_bold, FontWeight.Bold),
+    )
+
+fun appTypography(arabic: Boolean): Typography {
+    val family = if (arabic) IbmPlexSansArabicFontFamily else InterFontFamily
+    val tracking = if (arabic) 0.sp else (-0.2).sp
+    return Typography(
+        displayLarge = TextStyle(fontFamily = family, fontWeight = FontWeight.Bold, fontSize = 32.sp, lineHeight = if (arabic) 44.sp else 40.sp, letterSpacing = tracking),
+        displayMedium = TextStyle(fontFamily = family, fontWeight = FontWeight.Bold, fontSize = 28.sp, lineHeight = if (arabic) 38.sp else 35.sp, letterSpacing = tracking),
+        displaySmall = TextStyle(fontFamily = family, fontWeight = FontWeight.Bold, fontSize = 24.sp, lineHeight = if (arabic) 34.sp else 31.sp, letterSpacing = tracking),
+        headlineLarge = TextStyle(fontFamily = family, fontWeight = FontWeight.Bold, fontSize = 26.sp, lineHeight = if (arabic) 36.sp else 33.sp, letterSpacing = tracking),
+        headlineMedium = TextStyle(fontFamily = family, fontWeight = FontWeight.Bold, fontSize = 22.sp, lineHeight = if (arabic) 32.sp else 28.sp, letterSpacing = tracking),
+        headlineSmall = TextStyle(fontFamily = family, fontWeight = FontWeight.SemiBold, fontSize = 19.sp, lineHeight = if (arabic) 28.sp else 25.sp),
+        titleLarge = TextStyle(fontFamily = family, fontWeight = FontWeight.Bold, fontSize = 20.sp, lineHeight = if (arabic) 29.sp else 26.sp),
+        titleMedium = TextStyle(fontFamily = family, fontWeight = FontWeight.SemiBold, fontSize = 17.sp, lineHeight = if (arabic) 26.sp else 23.sp),
+        titleSmall = TextStyle(fontFamily = family, fontWeight = FontWeight.SemiBold, fontSize = 15.sp, lineHeight = if (arabic) 23.sp else 20.sp),
+        bodyLarge = TextStyle(fontFamily = family, fontWeight = FontWeight.Normal, fontSize = 16.sp, lineHeight = if (arabic) 25.sp else 23.sp),
+        bodyMedium = TextStyle(fontFamily = family, fontWeight = FontWeight.Normal, fontSize = 15.sp, lineHeight = if (arabic) 24.sp else 21.sp),
+        bodySmall = TextStyle(fontFamily = family, fontWeight = FontWeight.Normal, fontSize = 13.sp, lineHeight = if (arabic) 21.sp else 19.sp),
+        labelLarge = TextStyle(fontFamily = family, fontWeight = FontWeight.SemiBold, fontSize = 15.sp, lineHeight = if (arabic) 22.sp else 20.sp),
+        labelMedium = TextStyle(fontFamily = family, fontWeight = FontWeight.SemiBold, fontSize = 13.sp, lineHeight = if (arabic) 19.sp else 17.sp),
+        labelSmall = TextStyle(fontFamily = family, fontWeight = FontWeight.Medium, fontSize = 12.sp, lineHeight = if (arabic) 18.sp else 16.sp),
+    )
+}
+
+@Composable
+fun appFontFamily(): FontFamily =
+    if (LocalArabic.current) IbmPlexSansArabicFontFamily else InterFontFamily
+
+/**
+ * Subtle, low-opacity repeating slanted geometric pattern over the light mint (#F3F8F5) canvas,
+ * inspired by the Wabil brand identity. Low contrast ensures text readability is never compromised.
+ */
+fun Modifier.wabilPatternBackground(): Modifier =
+    this.background(LightMint).drawBehind {
+        val stepX = 30.dp.toPx()
+        val stepY = 34.dp.toPx()
+        val tileW = 11.dp.toPx()
+        val tileH = 17.dp.toPx()
+        val corner = 2.5.dp.toPx()
+        val stroke = Stroke(width = 1.dp.toPx())
+        val strokeColor = DeepTeal.copy(alpha = 0.055f)
+        val cols = (size.width / stepX).toInt() + 3
+        val rows = (size.height / stepY).toInt() + 3
+        for (row in -1..rows) {
+            val offsetX = if (row % 2 == 0) 0f else stepX * 0.5f
+            val y = row * stepY
+            for (col in -1..cols) {
+                val x = col * stepX + offsetX
+                val pivot = Offset(x + tileW / 2f, y + tileH / 2f)
+                rotate(degrees = 16f, pivot = pivot) {
+                    drawRoundRect(
+                        color = strokeColor,
+                        topLeft = Offset(x, y),
+                        size = Size(tileW, tileH),
+                        cornerRadius = GeoCornerRadius(corner, corner),
+                        style = stroke,
+                    )
+                }
+            }
+        }
+    }
 
 @Composable fun t(en: String, ar: String) = if (LocalArabic.current) ar else en
 
 @Composable
-fun heading(text: String) =
-    Text(text, color = Ink, fontSize = TypeTitle, lineHeight = 35.sp, fontWeight = FontWeight.Bold)
+fun heading(text: String) {
+    val ar = LocalArabic.current
+    Text(
+        text,
+        color = DeepTeal,
+        fontFamily = appFontFamily(),
+        fontSize = TypeTitle,
+        lineHeight = if (ar) 36.sp else 32.sp,
+        fontWeight = FontWeight.Bold,
+        letterSpacing = if (ar) 0.sp else (-0.3).sp,
+    )
+}
 
 @Composable
-fun section(text: String) =
-    Text(text, color = Ink, fontSize = TypeSection, lineHeight = 25.sp, fontWeight = FontWeight.SemiBold)
+fun section(text: String) {
+    val ar = LocalArabic.current
+    Text(
+        text,
+        color = DeepTeal,
+        fontFamily = appFontFamily(),
+        fontSize = TypeSection,
+        lineHeight = if (ar) 27.sp else 24.sp,
+        fontWeight = FontWeight.SemiBold,
+    )
+}
 
-@Composable fun note(text: String) = Text(text, color = Muted, fontSize = TypeCaption, lineHeight = 21.sp)
+@Composable
+fun note(text: String) {
+    val ar = LocalArabic.current
+    Text(
+        text,
+        color = Muted,
+        fontFamily = appFontFamily(),
+        fontSize = TypeCaption,
+        lineHeight = if (ar) 22.sp else 20.sp,
+    )
+}
 
-val shape = RoundedCornerShape(CornerRadius)
+@Composable
+fun SectionDivider() {
+    HorizontalDivider(color = Hairline, thickness = 1.dp)
+}
+
+/** Typography composable using Amiri for Quranic verses and religious quotations. */
+@Composable
+fun ReligiousQuote(text: String, modifier: Modifier = Modifier, color: Color = DeepTeal) {
+    Text(
+        text = text,
+        modifier = modifier,
+        color = color,
+        style =
+            TextStyle(
+                fontFamily = AmiriFontFamily,
+                fontWeight = FontWeight.Normal,
+                fontSize = 19.sp,
+                lineHeight = 32.sp,
+                letterSpacing = 0.sp,
+                textDirection = TextDirection.Rtl,
+            ),
+    )
+}
+
+val shape = RoundedCornerShape(16.dp)
+val fieldShape = RoundedCornerShape(12.dp)
+val buttonShape = RoundedCornerShape(14.dp)
 
 private val glyphs =
     mapOf(
@@ -55,12 +201,18 @@ private val glyphs =
             "M12 22 Q4 14 4 9 A8 8 0 1 1 20 9 Q20 14 12 22 Z M9 9 A3 3 0 1 0 15 9 A3 3 0 1 0 9 9",
         "check" to "M3 12 L9 18 L21 5",
         "lock" to "M6 10 H18 V21 H6 Z M8 10 V7 A4 4 0 0 1 16 7 V10 M12 14 V17",
+        "clock" to "M12 3 A9 9 0 1 0 12 21 A9 9 0 1 0 12 3 M12 7 V12 L15 14",
+        "globe" to
+            "M12 3 A9 9 0 1 0 12 21 A9 9 0 1 0 12 3 M3 12 H21 M12 3 Q16 12 12 21 M12 3 Q8 12 12 21",
+        "server" to
+            "M4 5 H20 V10 H4 Z M4 14 H20 V19 H4 Z M7 7.5 H8 M7 16.5 H8",
     )
 
 @Composable
 fun Glyph(name: String, color: Color, dp: Int = 24) {
     val path = remember(name) { PathParser().parsePathString(glyphs.getValue(name)).toPath() }
     val flip = LocalArabic.current && name in listOf("back", "arrow")
+    val strokeWidth = if (name == "sos") 2.0f else 1.75f
     Canvas(Modifier.size(dp.dp)) {
         scale(size.width / 24f, size.height / 24f, Offset.Zero) {
             if (flip) {
@@ -69,7 +221,7 @@ fun Glyph(name: String, color: Color, dp: Int = 24) {
                         drawPath(
                             path,
                             color,
-                            style = Stroke(1.7f, cap = StrokeCap.Round, join = StrokeJoin.Round),
+                            style = Stroke(strokeWidth, cap = StrokeCap.Round, join = StrokeJoin.Round),
                         )
                     }
                 }
@@ -77,7 +229,7 @@ fun Glyph(name: String, color: Color, dp: Int = 24) {
                 drawPath(
                     path,
                     color,
-                    style = Stroke(1.7f, cap = StrokeCap.Round, join = StrokeJoin.Round),
+                    style = Stroke(strokeWidth, cap = StrokeCap.Round, join = StrokeJoin.Round),
                 )
         }
     }
@@ -85,45 +237,25 @@ fun Glyph(name: String, color: Color, dp: Int = 24) {
 
 @Composable
 fun Brand() {
+    val ar = LocalArabic.current
     Row(
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(9.dp),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        Canvas(Modifier.size(32.dp).background(Pine, RoundedCornerShape(9.dp))) {
-            val u = size.width / 32
-            drawLine(Lime, Offset(16 * u, 7 * u), Offset(16 * u, 25 * u), 5 * u)
-            drawLine(Lime, Offset(7 * u, 16 * u), Offset(25 * u, 16 * u), 5 * u)
-        }
+        Image(
+            painter = painterResource(R.drawable.wabil_logo),
+            contentDescription = t("WABIL logo", "شعار وابل"),
+            modifier = Modifier.size(38.dp),
+            contentScale = ContentScale.Fit,
+        )
         Text(
-            t("Connected Relief", "إغاثة متصلة"),
-            fontSize = TypeSection,
-            color = Ink,
+            t("WABIL", "وابل"),
+            fontFamily = appFontFamily(),
+            fontSize = 18.sp,
+            color = DeepTeal,
             fontWeight = FontWeight.Bold,
+            letterSpacing = if (ar) 0.sp else 0.8.sp,
         )
-    }
-}
-
-@Composable
-fun SignalArt(modifier: Modifier = Modifier) {
-    Canvas(modifier) {
-        val u = size.minDimension / 130f
-        val c = center
-        for (r in listOf(19f, 35f, 51f, 67f, 83f)) drawCircle(
-            Lime.copy(alpha = 0.22f),
-            r * u,
-            c,
-            style = Stroke(1.1f * u),
-        )
-        drawLine(
-            Lime.copy(alpha = .28f),
-            Offset(c.x - 65 * u, c.y + 29 * u),
-            Offset(c.x + 58 * u, c.y - 26 * u),
-            1.2f * u,
-        )
-        drawCircle(Lime, 4.5f * u, Offset(c.x + 32 * u, c.y - 14 * u))
-        drawCircle(Lime, 3f * u, Offset(c.x - 47 * u, c.y + 21 * u))
-        drawCircle(Lime.copy(alpha = .25f), 11 * u, c)
-        drawCircle(Lime, 5 * u, c)
     }
 }
 
@@ -163,14 +295,31 @@ fun stamp(seconds: Long): String {
         .format(java.util.Date(seconds * 1000))
 }
 
+/** Open, minimal layout section without heavy box borders. */
 @Composable
-fun Panel(content: @Composable ColumnScope.() -> Unit) {
+fun MinimalSection(
+    verticalSpacing: Dp = 10.dp,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    Column(
+        Modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(verticalSpacing),
+        content = content,
+    )
+}
+
+/** Soft, subtle surface used sparingly for highlighted notices or key summaries. */
+@Composable
+fun Panel(
+    containerColor: Color = SoftSurface,
+    content: @Composable ColumnScope.() -> Unit,
+) {
     Column(
         Modifier.fillMaxWidth()
-            .background(Color.White, shape)
-            .border(1.dp, Line, shape)
-            .padding(SpacingMedium),
-        verticalArrangement = Arrangement.spacedBy(SpacingSmall),
+            .clip(shape)
+            .background(containerColor, shape)
+            .padding(horizontal = 16.dp, vertical = 14.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
         content = content,
     )
 }
@@ -186,21 +335,93 @@ fun WideButton(
         onClick,
         Modifier.fillMaxWidth().heightIn(min = 52.dp),
         enabled = enabled,
-        shape = RoundedCornerShape(13.dp),
-        colors = ButtonDefaults.buttonColors(containerColor = if (urgent) Brick else Pine),
+        shape = buttonShape,
+        elevation = ButtonDefaults.buttonElevation(defaultElevation = 0.dp, pressedElevation = 0.dp),
+        colors =
+            ButtonDefaults.buttonColors(
+                containerColor = if (urgent) SosRed else DeepTeal,
+                contentColor = Color.White,
+                disabledContainerColor = SageGreen.copy(alpha = 0.45f),
+                disabledContentColor = Muted,
+            ),
     ) {
-        Text(title, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center)
+        Text(
+            title,
+            fontFamily = appFontFamily(),
+            fontSize = 15.sp,
+            fontWeight = FontWeight.SemiBold,
+            textAlign = TextAlign.Center,
+        )
     }
 }
 
 @Composable
-fun StatusPill(text: String, fg: Color, bg: Color) {
+fun StatusPill(
+    text: String,
+    fg: Color,
+    bg: Color,
+) {
     Text(
         text,
-        Modifier.background(bg, RoundedCornerShape(20.dp))
+        Modifier.clip(RoundedCornerShape(20.dp))
+            .background(bg, RoundedCornerShape(20.dp))
             .padding(horizontal = 10.dp, vertical = 4.dp),
         color = fg,
+        fontFamily = appFontFamily(),
         fontSize = 12.sp,
         fontWeight = FontWeight.SemiBold,
     )
 }
+
+@Composable
+fun PaletteChip(
+    selected: Boolean,
+    label: String,
+    onClick: () -> Unit,
+) {
+    FilterChip(
+        selected = selected,
+        onClick = onClick,
+        label = {
+            Text(
+                label,
+                fontFamily = appFontFamily(),
+                fontSize = 14.sp,
+                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+            )
+        },
+        shape = RoundedCornerShape(10.dp),
+        colors =
+            FilterChipDefaults.filterChipColors(
+                containerColor = SoftSurface,
+                labelColor = DeepTeal,
+                selectedContainerColor = DeepTeal,
+                selectedLabelColor = Color.White,
+                selectedLeadingIconColor = PaleGreen,
+            ),
+        border =
+            FilterChipDefaults.filterChipBorder(
+                enabled = true,
+                selected = selected,
+                borderColor = Hairline,
+                selectedBorderColor = DeepTeal,
+                borderWidth = 1.dp,
+                selectedBorderWidth = 1.dp,
+            ),
+    )
+}
+
+@Composable
+fun paletteTextFieldColors() =
+    OutlinedTextFieldDefaults.colors(
+        focusedBorderColor = DeepTeal,
+        unfocusedBorderColor = SageGreen.copy(alpha = 0.65f),
+        focusedLabelColor = DeepTeal,
+        unfocusedLabelColor = Muted,
+        cursorColor = DeepTeal,
+        focusedContainerColor = CardBg,
+        unfocusedContainerColor = SoftSurface,
+        errorBorderColor = BurntOrange,
+        errorLabelColor = BurntOrange,
+        errorCursorColor = BurntOrange,
+    )

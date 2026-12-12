@@ -1,5 +1,5 @@
 <resources>
-    <string name="app_name">إغاثة متصلة</string>
+    <string name="app_name">وابل</string>
     <string name="channel">الترحيل دون إنترنت</string>
     <string name="relaying">نقل الطلبات المشفّرة</string>
     <string name="stop">إيقاف الترحيل</string>

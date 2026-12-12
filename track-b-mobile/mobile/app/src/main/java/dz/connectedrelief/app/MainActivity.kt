@@ -5,6 +5,7 @@ import android.content.Intent
 import android.content.res.Configuration
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
 import androidx.activity.compose.*
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.*
@@ -18,6 +19,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.*
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.*
@@ -38,7 +40,10 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        enableEdgeToEdge()
+        enableEdgeToEdge(
+            statusBarStyle = SystemBarStyle.light(Color.White.toArgb(), DeepTeal.toArgb()),
+            navigationBarStyle = SystemBarStyle.light(Color.White.toArgb(), DeepTeal.toArgb()),
+        )
         val repo = (application as ReliefApp).repo
         setContent {
             val ar = resources.configuration.locales[0].language == "ar"
@@ -49,18 +54,32 @@ class MainActivity : ComponentActivity() {
                 MaterialTheme(
                     colorScheme =
                         lightColorScheme(
-                            primary = Pine,
+                            primary = DeepTeal,
                             onPrimary = Color.White,
-                            background = Paper,
-                            surface = Paper,
-                            onSurface = Ink,
-                            secondaryContainer = Color(0xffe1eed7),
-                            onSecondaryContainer = Ink,
-                            outline = Muted,
-                            error = Brick,
-                        )
+                            primaryContainer = PaleGreen,
+                            onPrimaryContainer = DeepTeal,
+                            secondary = TealAccent,
+                            onSecondary = Color.White,
+                            secondaryContainer = PaleGreen,
+                            onSecondaryContainer = DeepTeal,
+                            tertiary = WarmOrange,
+                            onTertiary = DeepTeal,
+                            background = LightMint,
+                            onBackground = DeepTeal,
+                            surface = CardBg,
+                            onSurface = DeepTeal,
+                            surfaceVariant = SoftTeal,
+                            onSurfaceVariant = Muted,
+                            outline = SageGreen,
+                            outlineVariant = Hairline,
+                            error = BurntOrange,
+                            onError = Color.White,
+                        ),
+                    typography = appTypography(ar),
                 ) {
-                    App(repo, intent.data?.takeIf { it.scheme == "relief-receipt" }?.schemeSpecificPart)
+                    ProvideTextStyle(MaterialTheme.typography.bodyMedium) {
+                        App(repo, intent.data?.takeIf { it.scheme == "relief-receipt" }?.schemeSpecificPart)
+                    }
                 }
             }
         }
@@ -115,7 +134,7 @@ private fun App(repo: Repository, receiptKey: String?) {
         else if (page == "detail" && tab == "inbox") page = ""
         else if (tab == "inbox") {
             tab = "home"
-            page = "demo"
+            page = ""
         } else if (page.isNotEmpty()) page = ""
         else tab = "home"
     }
@@ -149,35 +168,36 @@ private fun App(repo: Repository, receiptKey: String?) {
         page = "detail"
     }
 
-    Column(Modifier.fillMaxSize().background(Paper).safeDrawingPadding()) {
+    Column(Modifier.fillMaxSize().wabilPatternBackground().safeDrawingPadding()) {
+        // Minimal Clean Header Bar
         Row(
-            Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp),
+            Modifier.fillMaxWidth()
+                .background(CardBg)
+                .padding(horizontal = 20.dp, vertical = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween,
         ) {
-            if (page.isEmpty() && tab != "inbox") Brand()
-            else
-                TextButton(onClick = back) {
-                    Glyph("back", Pine, 18)
-                    Spacer(Modifier.width(6.dp))
-                    Text(t("Back", "رجوع"))
+            if (page.isEmpty() && tab != "inbox") {
+                Brand()
+            } else {
+                Row(
+                    Modifier.clip(RoundedCornerShape(10.dp))
+                        .clickable(onClick = back)
+                        .padding(horizontal = 4.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Glyph("back", DeepTeal, 18)
+                    Text(
+                        t("Back", "رجوع"),
+                        color = DeepTeal,
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.SemiBold,
+                    )
                 }
-            // Demo-only entry point for technical mesh demonstrations & presentations
-            Text(
-                t("Training demo", "نسخة تدريبية"),
-                Modifier.clip(RoundedCornerShape(20.dp))
-                    .background(if (page == "demo") Pine else Color(0xffe6ecd9))
-                    .clickable {
-                        justSaved = false
-                        page = if (page == "demo") "" else "demo"
-                    }
-                    .padding(horizontal = 11.dp, vertical = 6.dp),
-                color = if (page == "demo") Color.White else Pine,
-                fontSize = 12.sp,
-                fontWeight = FontWeight.Medium,
-            )
+            }
         }
-        HorizontalDivider(color = Line)
+        SectionDivider()
         key(tab, page, selected, formType) {
             when {
                 page == "sos" ->
@@ -216,14 +236,23 @@ private fun App(repo: Repository, receiptKey: String?) {
                         if (isInbox && credential) inbox else if (isInbox) emptyList() else own
                     LazyColumn(
                         Modifier.weight(1f).fillMaxWidth(),
-                        contentPadding = PaddingValues(20.dp),
-                        verticalArrangement = Arrangement.spacedBy(15.dp),
+                        contentPadding = PaddingValues(horizontal = 20.dp, vertical = 22.dp),
+                        verticalArrangement = Arrangement.spacedBy(16.dp),
                     ) {
                         item {
-                            heading(
-                                if (isInbox) t("Responder inbox", "وارد المستجيب")
-                                else t("My requests", "طلباتي")
-                            )
+                            Row(
+                                Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                heading(
+                                    if (isInbox) t("Responder inbox", "وارد المستجيب")
+                                    else t("My requests", "طلباتي")
+                                )
+                                if (rows.isNotEmpty()) {
+                                    StatusPill("${rows.size}", DeepTeal, PaleGreen)
+                                }
+                            }
                         }
                         if (isInbox)
                             item {
@@ -236,7 +265,10 @@ private fun App(repo: Repository, receiptKey: String?) {
                             }
                         if (rows.isEmpty())
                             item {
-                                Panel {
+                                Column(
+                                    Modifier.fillMaxWidth().padding(vertical = 12.dp),
+                                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                                ) {
                                     note(
                                         if (isInbox)
                                             t(
@@ -253,15 +285,18 @@ private fun App(repo: Repository, receiptKey: String?) {
                             }
                         items(rows, key = { it.id }) { RequestItem(it, ::detail) }
                         if (!isInbox)
-                            item { WideButton(t("New request", "طلب جديد"), { tab = "home" }) }
+                            item {
+                                Spacer(Modifier.height(4.dp))
+                                WideButton(t("New request", "طلب جديد"), { tab = "home" })
+                            }
                     }
                 }
                 else ->
                     Column(
                         Modifier.weight(1f)
                             .verticalScroll(rememberScrollState())
-                            .padding(horizontal = 20.dp, vertical = 20.dp),
-                        verticalArrangement = Arrangement.spacedBy(15.dp),
+                            .padding(horizontal = 20.dp, vertical = 22.dp),
+                        verticalArrangement = Arrangement.spacedBy(20.dp),
                     ) {
                         when {
                             page == "detail" && current != null ->
@@ -291,36 +326,47 @@ private fun App(repo: Repository, receiptKey: String?) {
                                     },
                                 )
                             page == "detail" -> note(t("Loading request…", "جارٍ تحميل الطلب…"))
-                            page == "demo" ->
-                                NetworkDemoScreen(repo) {
-                                    page = ""
-                                    tab = "inbox"
-                                }
                             tab == "home" -> {
-                                heading(t("Request assistance", "طلب المساعدة"))
-                                note(
-                                    t(
-                                        "Create an emergency SOS or humanitarian aid request—even without internet or mobile service.",
-                                        "أرسل استغاثة طارئة أو طلب إغاثة إنسانية حتى دون إنترنت أو شبكة هاتف.",
-                                    )
-                                )
-                                ActionCard(urgent = true) { startForm(Incident.SOS.ordinal) }
-                                ActionCard(urgent = false) { startForm(Incident.AID.ordinal) }
+                                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                                    ActionCard(urgent = true) { startForm(Incident.SOS.ordinal) }
+                                    ActionCard(urgent = false) { startForm(Incident.AID.ordinal) }
+                                }
+                                SectionDivider()
                                 RelayControls(repo)
-                                section(t("Latest request", "أحدث طلب"))
-                                if (own.isEmpty())
-                                    Panel {
+                                SectionDivider()
+                                MinimalSection(verticalSpacing = 12.dp) {
+                                    Row(
+                                        Modifier.fillMaxWidth(),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                    ) {
+                                        section(t("Latest request", "أحدث طلب"))
+                                        if (own.isNotEmpty()) {
+                                            Text(
+                                                t("View all", "عرض الكل"),
+                                                Modifier.clip(RoundedCornerShape(8.dp))
+                                                    .clickable { tab = "list" }
+                                                    .padding(horizontal = 6.dp, vertical = 2.dp),
+                                                color = TealAccent,
+                                                fontSize = 13.sp,
+                                                fontWeight = FontWeight.SemiBold,
+                                            )
+                                        }
+                                    }
+                                    if (own.isEmpty()) {
                                         note(
                                             t(
                                                 "Your saved requests and their progress will appear here.",
                                                 "ستظهر طلباتك المحفوظة ومسارها هنا.",
                                             )
                                         )
+                                    } else {
+                                        RequestItem(own.first(), ::detail)
                                     }
-                                else RequestItem(own.first(), ::detail)
+                                }
                                 note(
                                     t(
-                                        "For practice with synthetic details. This demo does not contact emergency services.",
+                                        "For practice with synthetic details. Does not contact emergency services.",
                                         "للتدريب ببيانات تجريبية. لا يتصل هذا التطبيق بمصالح الطوارئ.",
                                     )
                                 )
@@ -331,9 +377,9 @@ private fun App(repo: Repository, receiptKey: String?) {
             }
         }
         if (page.isEmpty() && tab != "inbox") {
-            HorizontalDivider(color = Line)
+            SectionDivider()
             NavigationBar(
-                containerColor = Color.White,
+                containerColor = CardBg,
                 tonalElevation = 0.dp,
                 windowInsets = WindowInsets(0, 0, 0, 0),
             ) {
@@ -350,10 +396,22 @@ private fun App(repo: Repository, receiptKey: String?) {
                                 justSaved = false
                                 tab = id
                             },
-                            icon = { Glyph(id, if (picked) Pine else Muted, 21) },
-                            label = { Text(title, fontSize = 12.sp) },
+                            icon = { Glyph(id, if (picked) DeepTeal else Muted, 21) },
+                            label = {
+                                Text(
+                                    title,
+                                    fontSize = 12.sp,
+                                    fontWeight = if (picked) FontWeight.SemiBold else FontWeight.Medium,
+                                )
+                            },
                             colors =
-                                NavigationBarItemDefaults.colors(indicatorColor = Color(0xffe0eed4)),
+                                NavigationBarItemDefaults.colors(
+                                    selectedIconColor = DeepTeal,
+                                    selectedTextColor = DeepTeal,
+                                    unselectedIconColor = Muted,
+                                    unselectedTextColor = Muted,
+                                    indicatorColor = SoftNeutral,
+                                ),
                         )
                     }
             }
@@ -362,13 +420,22 @@ private fun App(repo: Repository, receiptKey: String?) {
     if (activePrompt)
         AlertDialog(
             onDismissRequest = { activePrompt = false },
-            title = { Text(t("Another request is active", "لديك طلب نشط")) },
+            containerColor = CardBg,
+            shape = RoundedCornerShape(20.dp),
+            title = {
+                Text(
+                    t("Another request is active", "لديك طلب نشط"),
+                    color = DeepTeal,
+                    fontWeight = FontWeight.Bold,
+                )
+            },
             text = {
                 Text(
                     t(
                         "Update your existing request if this is the same incident.",
                         "حدّث طلبك السابق إذا كان يخص الحادث نفسه.",
-                    )
+                    ),
+                    color = Muted,
                 )
             },
             confirmButton = {
@@ -376,7 +443,7 @@ private fun App(repo: Repository, receiptKey: String?) {
                     activePrompt = false
                     openRequestFlow(formType)
                 }) {
-                    Text(t("New incident", "حادث جديد"))
+                    Text(t("New incident", "حادث جديد"), color = DeepTeal, fontWeight = FontWeight.Bold)
                 }
             },
             dismissButton = {
@@ -384,7 +451,7 @@ private fun App(repo: Repository, receiptKey: String?) {
                     activePrompt = false
                     tab = "list"
                 }) {
-                    Text(t("View requests", "عرض الطلبات"))
+                    Text(t("View requests", "عرض الطلبات"), color = TealAccent, fontWeight = FontWeight.SemiBold)
                 }
             },
         )
@@ -392,56 +459,48 @@ private fun App(repo: Repository, receiptKey: String?) {
 
 @Composable
 private fun ActionCard(urgent: Boolean, click: () -> Unit) {
-    val bg = if (urgent) Brick else Color.White
-    val fg = if (urgent) Color.White else Pine
+    val fg = if (urgent) Color.White else DeepTeal
+    val bg = if (urgent) SosRed else SoftSurface
     Row(
         Modifier.fillMaxWidth()
-            .heightIn(min = if (urgent) 92.dp else 82.dp)
+            .heightIn(min = if (urgent) 94.dp else 80.dp)
             .clip(shape)
-            .background(bg)
-            .border(1.dp, if (urgent) Brick else Line, shape)
+            .background(bg, shape)
+            .then(if (!urgent) Modifier.border(1.dp, Hairline, shape) else Modifier)
             .clickable(onClick = click)
-            .padding(18.dp),
+            .padding(horizontal = 20.dp, vertical = if (urgent) 20.dp else 16.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(14.dp),
+        horizontalArrangement = Arrangement.spacedBy(16.dp),
     ) {
-        Box(
-            Modifier.size(50.dp)
-                .background(
-                    if (urgent) Color.White.copy(alpha = .16f) else Color(0xffeaf0df),
-                    RoundedCornerShape(14.dp),
-                ),
-            contentAlignment = Alignment.Center,
-        ) {
-            Glyph(if (urgent) "sos" else "aid", fg, 28)
-        }
+        Glyph(if (urgent) "sos" else "aid", if (urgent) Color.White else TealAccent, if (urgent) 30 else 26)
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
             Text(
                 if (urgent) t("Send an SOS", "إرسال استغاثة") else t("Request aid", "طلب إغاثة"),
                 color = fg,
                 fontWeight = FontWeight.Bold,
-                fontSize = 22.sp,
+                fontSize = if (urgent) 21.sp else 19.sp,
             )
             Text(
                 if (urgent) t("Immediate emergency · location & priority", "طوارئ فورية · الموقع والأولوية فقط")
                 else t("Water, food, shelter, medical & supplies", "ماء وغذاء ومأوى وطبابة ولوازم"),
-                color = fg.copy(alpha = if (urgent) 0.92f else 0.85f),
+                color = if (urgent) Color.White.copy(alpha = 0.90f) else Muted,
                 fontSize = 13.sp,
             )
         }
-        Glyph("arrow", fg, 20)
+        Glyph("arrow", if (urgent) Color.White else Muted, 18)
     }
 }
 
 @Composable
 fun RequestItem(row: IncidentRow, open: (IncidentRow) -> Unit) {
     val canceled = row.kind == Kind.CANCEL.ordinal
+    val isSos = row.type == Incident.SOS.ordinal
     val (label, fg, bg) =
         when {
-            canceled -> Triple(t("Cancellation requested", "طُلب الإلغاء"), Brick, SoftBrick)
-            row.confirmed -> Triple(t("Destination confirmed", "تأكد الاستلام لدى الوجهة"), Pine, SoftPine)
-            row.reported -> Triple(t("Stored by a relay", "أبلغ جهاز وسيط عن الحفظ"), Amber, SoftAmber)
-            else -> Triple(t("Saved on this phone", "محفوظ على هذا الهاتف"), Muted, SoftNeutral)
+            canceled -> Triple(t("Cancellation requested", "طُلب الإلغاء"), BurntOrange, SoftBrick)
+            row.confirmed -> Triple(t("Destination confirmed", "تأكد الاستلام لدى الوجهة"), DeepTeal, PaleGreen)
+            row.reported -> Triple(t("Stored by a relay", "أبلغ جهاز وسيط عن الحفظ"), BurntOrange, SoftAmber)
+            else -> Triple(t("Saved on this phone", "محفوظ على هذا الهاتف"), DeepTeal, SoftTeal)
         }
     val completedSteps =
         when {
@@ -452,23 +511,39 @@ fun RequestItem(row: IncidentRow, open: (IncidentRow) -> Unit) {
     Column(
         Modifier.fillMaxWidth()
             .clip(shape)
-            .background(Color.White)
-            .border(1.dp, if (canceled) Brick.copy(alpha = 0.4f) else Line, shape)
+            .background(SoftSurface, shape)
+            .border(1.dp, if (canceled) BurntOrange.copy(alpha = 0.35f) else Hairline, shape)
             .clickable { open(row) }
-            .padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
+            .padding(horizontal = 16.dp, vertical = 14.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         Row(
             Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text(
-                typeName(row.type) + " · #" + row.id.takeLast(6).uppercase(),
-                color = Ink,
-                fontWeight = FontWeight.Bold,
-                fontSize = 16.sp,
-            )
+            Row(
+                Modifier.weight(1f),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Glyph(if (isSos) "sos" else "aid", if (isSos) SosRed else TealAccent, 20)
+                Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                    Text(
+                        typeName(row.type),
+                        color = DeepTeal,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 15.sp,
+                    )
+                    Text(
+                        "#" + row.id.takeLast(6).uppercase(),
+                        color = Muted,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Medium,
+                    )
+                }
+            }
+            Spacer(Modifier.width(8.dp))
             StatusPill(label, fg, bg)
         }
         Row(
@@ -478,14 +553,19 @@ fun RequestItem(row: IncidentRow, open: (IncidentRow) -> Unit) {
             repeat(3) { idx ->
                 val fill =
                     when {
-                        canceled -> Brick
-                        idx < completedSteps -> if (completedSteps == 2 && idx == 1) Amber else Pine
-                        else -> Line
+                        canceled -> BurntOrange
+                        idx < completedSteps ->
+                            when {
+                                completedSteps == 3 -> DeepTeal
+                                completedSteps == 2 && idx == 1 -> WarmOrange
+                                else -> TealAccent
+                            }
+                        else -> Hairline
                     }
                 Box(
                     Modifier.weight(1f)
-                        .height(5.dp)
-                        .clip(RoundedCornerShape(3.dp))
+                        .height(4.dp)
+                        .clip(RoundedCornerShape(2.dp))
                         .background(fill)
                 )
             }

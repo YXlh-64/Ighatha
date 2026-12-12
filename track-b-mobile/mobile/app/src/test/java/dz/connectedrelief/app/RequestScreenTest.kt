@@ -184,14 +184,13 @@ class RequestScreenTest {
 
     @Test
     @Config(qualifiers = "en")
-    fun networkDemoExcludedFromBottomNavAndOpensFromDemoChip() {
+    fun demoButtonAndScreenAreRemoved() {
         assertTrue(ui.onAllNodesWithText("Network").fetchSemanticsNodes().isEmpty())
-        ui.onNodeWithText("Training demo").performClick()
-        ui.onNodeWithText("DEMO ONLY").assertIsDisplayed()
-        ui.onNodeWithText("Mesh network demo").assertIsDisplayed()
-        ui.onNodeWithText("Multi-hop propagation pathway").performScrollTo().assertIsDisplayed()
-        ui.onNodeWithText("Next hop").performScrollTo().performClick()
-        ui.onNodeWithText("Back").performClick()
+        assertTrue(ui.onAllNodesWithText("Training demo").fetchSemanticsNodes().isEmpty())
+        assertTrue(ui.onAllNodesWithText("DEMO ONLY").fetchSemanticsNodes().isEmpty())
+        assertTrue(ui.onAllNodesWithText("Mesh network demo").fetchSemanticsNodes().isEmpty())
+        assertTrue(ui.onAllNodesWithText("Request assistance").fetchSemanticsNodes().isEmpty())
         ui.onNodeWithText("Send an SOS").assertIsDisplayed()
+        ui.onNodeWithText("Request aid").assertIsDisplayed()
     }
 }
