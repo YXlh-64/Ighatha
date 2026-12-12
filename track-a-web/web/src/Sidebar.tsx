@@ -1,19 +1,16 @@
 import { useEffect, useReducer, useRef, useState, type ReactNode } from 'react'
 import {
   Activity,
-  Archive,
   Bell,
   Boxes,
   Building2,
   ChartColumn,
   ClipboardList,
-  FileCheck,
   HandHeart,
   History,
   House,
   Inbox,
   LayoutDashboard,
-  ListChecks,
   MapPinned,
   PackageOpen,
   PanelLeftClose,
@@ -21,7 +18,6 @@ import {
   Siren,
   Truck,
   UserCheck,
-  UserRound,
   Users,
   Warehouse,
   X,
@@ -57,22 +53,13 @@ const groups: Record<string, Group[]> = {
       ],
     ],
     ['insight', [['/coverage', 'nav.coverage', ChartColumn]]],
-    ['activity', [['/personal', 'space.personal', HandHeart]]],
   ],
   field: [
     [
       'work',
       [
         ['/field', 'space.fieldTasks', ClipboardList],
-        ['/field?section=history', 'space.history', History],
-      ],
-    ],
-    [
-      'network',
-      [
         ['/families', 'family.title', House],
-        ['/families?new=1', 'family.create', Users],
-        ['/families?assessment=1', 'field.title', FileCheck],
       ],
     ],
   ],
@@ -81,7 +68,6 @@ const groups: Record<string, Group[]> = {
       'work',
       [
         ['/emergency', 'space.interventions', Activity],
-        ['/emergency?section=history', 'space.history', History],
       ],
     ],
   ],
@@ -90,15 +76,7 @@ const groups: Record<string, Group[]> = {
       'supplies',
       [
         ['/warehouse', 'stock.manage', Warehouse],
-        ['/warehouse?section=alerts', 'space.alerts', Boxes],
-        ['/warehouse?section=ledger', 'stock.ledger', Archive],
-      ],
-    ],
-    [
-      'work',
-      [
         ['/contributions', 'con.incoming', PackageOpen],
-        ['/contributions?queue=inspection', 'space.inspection', ListChecks],
         ['/transfers', 'tr.title', Truck],
       ],
     ],
@@ -126,10 +104,7 @@ const groups: Record<string, Group[]> = {
       'activity',
       [
         ['/personal', 'space.personal', HandHeart],
-        ['/personal?section=offer', 'space.offer', PackageOpen],
-        ['/personal?section=donations', 'con.history', History],
         ['/tasks', 'nav.tasks', ClipboardList],
-        ['/tasks?section=profile', 'rail.profile', UserRound],
       ],
     ],
     ['network', [['/association', 'org.register', Building2]]],
@@ -161,7 +136,7 @@ export default function Sidebar({ space, switcher, routes, path, params, open, c
   const [collapsed, setCollapsed] = useState(() => sessionStorage.getItem('admin-rail-collapsed') === '1')
   const isAdminSpace = space === 'admin'
   const isCoordSpace = space === 'coordinator'
-  const isEnhancedRail = isAdminSpace || isCoordSpace
+  const isEnhancedRail = true
   const isCollapsed = isEnhancedRail && collapsed
   function toggleCollapse() {
     setCollapsed((prev) => {
@@ -202,7 +177,7 @@ export default function Sidebar({ space, switcher, routes, path, params, open, c
     }
   }, [params, path, section, space, visit])
 
-  const accountGroup: Group = isAdminSpace || isCoordSpace
+  const accountGroup: Group = isAdminSpace || isCoordSpace || space === 'personal'
     ? ['account', account[1].filter(([href]) => href !== '/request')]
     : account
   const normalizedSection =

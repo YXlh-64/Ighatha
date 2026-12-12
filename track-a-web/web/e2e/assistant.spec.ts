@@ -244,8 +244,9 @@ test('warehouse transfer draft opens the proposal with both sites and quantity',
   await expect(form.getByLabel('Quantity')).toHaveValue('4')
   await expect(form.locator('[name=product] option:checked')).toHaveText('Blanket (piece)')
   await form.getByRole('button', { name: 'Request transfer' }).click()
-  await expect(page.getByRole('heading', { name: 'Blanket · Atlas depot → Amel depot' })).toBeVisible()
-  await expect(page.locator('.adm-panel-head').getByText('Awaiting destination approval')).toBeVisible()
+  const detail = page.locator('.adm-panel-head').filter({has: page.getByRole('heading', { name: 'Blanket', exact: true })})
+  await expect(detail).toContainText('Atlas depot → Amel depot')
+  await expect(detail.getByText('Awaiting destination approval')).toBeVisible()
 })
 
 test('coordinator assessment draft opens the dashboard with editable observations', async ({ page }) => {
