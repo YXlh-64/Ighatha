@@ -17,6 +17,7 @@ from .api import admin, assistant
 from .api import coordination
 from .assistant.state import lifespan as assistant_lifespan
 from .config import get_settings
+from .db import database_error_reason
 from .errors import AppError
 
 log = logging.getLogger("relief")
@@ -97,8 +98,11 @@ def create_app() -> FastAPI:
 
     @app.exception_handler(OperationalError)
     async def db_error(request: Request, exc: OperationalError):
-        log.warning("database error cid=%s", cid(request))
-        return _error(503, "database_unavailable", "The database is unavailable. Retry shortly.", cid(request))
+        request_id = cid(request)
+        sqlstate = getattr(exc.orig, "sqlstate", None)
+        log.warning("database error cid=%s reason=%s sqlstate=%s", request_id,
+                    database_error_reason(exc.orig), sqlstate or "unknown")
+        return _error(503, "database_unavailable", "The database is unavailable. Retry shortly.", request_id)
 
     @app.exception_handler(Exception)
     async def unexpected(request: Request, exc: Exception):
