@@ -1,5 +1,6 @@
 """Run the Android HTTPS client in a separate Gradle process against an ephemeral native backend."""
 
+from base64 import b64encode
 import os
 from pathlib import Path
 import socket
@@ -13,6 +14,7 @@ import uvicorn
 from sqlalchemy import select
 
 from app.db import transaction
+from app.adapters.wire import pack
 from app.models import Incident
 from .helpers import incident, triage
 
@@ -30,7 +32,10 @@ def test_android_room_multihop_with_restart(api, app, tmp_path, monkeypatch):
     from local_tls import certificates
 
     cert, key = certificates(tmp_path / "tls", "127.0.0.1")
-    monkeypatch.setenv("RELIEF_MESH_GROUP", str(group))
+    files = ("public/root.pub", "public/directory.cbor", "private/gateway.crkey")
+    bundle = pack({i: (group / name).read_bytes() for i, name in enumerate(files)})
+    monkeypatch.delenv("RELIEF_MESH_GROUP", raising=False)
+    monkeypatch.setenv("RELIEF_MESH_BUNDLE", b64encode(bundle).decode("ascii"))
     server = uvicorn.Server(
         uvicorn.Config(app, ssl_certfile=cert, ssl_keyfile=key, access_log=False, log_level="error")
     )
@@ -43,6 +48,7 @@ def test_android_room_multihop_with_restart(api, app, tmp_path, monkeypatch):
                 os.environ,
                 RELIEF_TEST_ORIGIN=f"https://127.0.0.1:{sock.getsockname()[1]}",
                 RELIEF_TEST_CA=str(tmp_path / "tls/ca.crt"),
+                RELIEF_MESH_GROUP=str(group),
             )
             with (
                 (tmp_path / "gradle.log").open("w+") as log,

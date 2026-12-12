@@ -62,7 +62,7 @@ Install the same APK on A (sender), B (relay) and C (responder). Provision C usi
 
 ### Two-phone test with the web platform
 
-1. Install the same updated APK on both phones. On **Home**, tap **Enable relay** once on each phone and grant the requested permissions. On **B**, the phone with internet, save the platform’s current HTTPS address under **Settings → Gateway / Backend address**. A can stay offline throughout. Keep Wi-Fi enabled for the Wi-Fi Direct encounter on both phones.
+1. Install the same updated APK on both phones. On **Home**, tap **Enable relay** once on each phone and grant the requested permissions. On **B**, the phone with internet, open **Settings → Gateway / Backend address** and check that online sync is enabled. The installed app supplies the platform address. A can stay offline throughout. Keep Wi-Fi enabled for the Wi-Fi Direct encounter on both phones.
 2. Place A and B beside each other and enable Android Location for discovery. On **A**, create a synthetic SOS. Accept the Wi-Fi Direct invitation if Android displays one. Wait for **Stored by a relay**. You can now separate the phones. Sign in to the portal as a coordinator and open **Inbox** while B is online. Look for the SOS with source **Phone gateway**.
 3. Bring B back near A with relay still enabled. Open the original request on A. It changes to **Destination confirmed** when the signed receipt arrives. With notifications enabled, A also gets a request update. The phones may exchange the receipt immediately if they stayed nearby. While A is out of range, a later meeting with a phone carrying the receipt is necessary.
 
@@ -81,13 +81,15 @@ The Kotlin protocol module signs each revision and encrypts its contents for the
 
 ### Optional HTTPS gateway
 
-For a deployed platform, set the Gradle property `reliefGatewayUrl` to its permanent HTTPS origin when building the APK. Run this from `track-b-mobile/` after replacing the example host with the real one. Use the same property when assembling the signed release. A CI build can supply it through `ORG_GRADLE_PROJECT_reliefGatewayUrl`.
+The APK uses `https://ighatha.pages.dev` by default, including upgrades from a manually entered address. To target another deployment, set the Gradle property `reliefGatewayUrl` when building the APK. Run this from `track-b-mobile/` after replacing the example host with the real one. Use the same property when assembling the signed release. A CI build can supply it through `ORG_GRADLE_PROJECT_reliefGatewayUrl`.
 
 ```bash
 ./mobile/gradlew -p mobile -PreliefGatewayUrl=https://gateway.example.org :app:assembleDebug
 ```
 
-With that APK, a relay uses the embedded address on first launch and after upgrades from a manually configured address. Users still choose whether to enable relay and can pause online sync separately in Settings. An explicitly cleared gateway in an older build stays paused until online sync is enabled. Builds made without the property retain manual address entry for LAN exercises and temporary tunnels. The server needs a TLS certificate trusted by the installed app and the credentials for the APK’s signed device group.
+With that APK, a relay uses the embedded address on first launch and after upgrades from a manually configured address. Users still choose whether to enable relay and can pause online sync separately in Settings. An explicitly cleared gateway in an older build stays paused until online sync is enabled. For a LAN exercise that needs manual address entry, build with `-PreliefGatewayUrl=`. The server needs a TLS certificate trusted by the installed app and the credentials for the APK’s signed device group.
+
+For the hosted gateway, run `python tools/export_gateway_env.py mobile/.demo/.env.render` from this directory. Import the resulting private file into the Render backend environment and deploy. It contains the gateway credential for this APK’s group. Keep it on the backend. Check that `/api/v1/mesh/trust-directory` returns the same bytes as `mobile/.demo/public/directory.cbor`. Self-hosted installations can continue to use the `RELIEF_MESH_GROUP` directory.
 
 The three-phone drill works entirely offline. To test a phone handing an incident to a server, use the Track B reference receiver. From `track-b-mobile/`, activate the Python environment and run the command below with your LAN interface address and TLS files. The certificate must match the hostname or IP the phone uses and chain to a CA it trusts. The debug build also trusts a local CA installed on the phone.
 

@@ -21,8 +21,12 @@ async def app(scope, receive, send):
         if not health_probe and not compare_digest(supplied, origin_key):
             await Response(status_code=403, headers={"Cache-Control": "no-store"})(scope, receive, send)
             return
-        if not health_probe and (client_ip := headers.get("x-wabel-client-ip")):
-            scope = {**scope, "client": (client_ip, 0)}
+        if not health_probe:
+            # The authenticated Pages Function accepts HTTPS and also uses TLS to Render.
+            # Render terminates TLS before Uvicorn receives the CBOR upload.
+            scope = {**scope, "scheme": "https"}
+            if client_ip := headers.get("x-wabel-client-ip"):
+                scope["client"] = (client_ip, 0)
     elif scope["type"] == "websocket":
         await send({"type": "websocket.close", "code": 1008})
         return

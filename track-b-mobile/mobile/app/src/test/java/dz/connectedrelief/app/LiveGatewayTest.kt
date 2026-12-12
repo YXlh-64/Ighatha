@@ -1,6 +1,8 @@
 package dz.connectedrelief.app
 
 import android.app.Application
+import android.app.Notification
+import android.app.NotificationManager
 import androidx.test.core.app.ApplicationProvider
 import dz.connectedrelief.protocol.*
 import java.io.File
@@ -28,26 +30,6 @@ import org.robolectric.annotation.SQLiteMode
 @Config(sdk = [28])
 @SQLiteMode(SQLiteMode.Mode.NATIVE)
 class LiveGatewayTest {
-    /** Only the radio carrier is simulated. Both sides run the production frame exchange and Room spool. */
-    private suspend fun encounter(left: Repository, right: Repository) {
-        val toLeft = ArrayDeque<ByteArray>()
-        val toRight = ArrayDeque<ByteArray>()
-        var clock = 0L
-        val a = Exchange(left.relaySpool(), { clock }, { toRight.addLast(it) })
-        val b = Exchange(right.relaySpool(), { clock }, { toLeft.addLast(it) })
-        a.start()
-        b.start()
-        repeat(8) {
-            while (toLeft.isNotEmpty() || toRight.isNotEmpty()) {
-                if (toLeft.isNotEmpty()) a.receive(toLeft.removeFirst())
-                if (toRight.isNotEmpty()) b.receive(toRight.removeFirst())
-            }
-            clock += 400
-            a.tick()
-            b.tick()
-        }
-    }
-
     @Test
     fun statusReturnsThroughRestartedCarrier() {
         val url = System.getenv("RELIEF_TEST_ORIGIN")
@@ -131,6 +113,10 @@ class LiveGatewayTest {
                 }
                 encounter(victim, gateway)
                 assertTrue(victim.store.incident(second)!!.confirmed)
+                val notice = app.getSystemService(NotificationManager::class.java)
+                    .activeNotifications.single { it.tag == second }
+                assertEquals(app.getString(R.string.platform_received),
+                    notice.notification.extras.getCharSequence(Notification.EXTRA_TEXT))
             }
         } finally {
             HttpsURLConnection.setDefaultSSLSocketFactory(original)

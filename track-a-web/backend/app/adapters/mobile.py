@@ -1,5 +1,6 @@
 """Translate authenticated Android snapshots into domain inputs without inventing quantities."""
 
+from base64 import b64decode
 from datetime import datetime, timezone
 from functools import lru_cache
 import os
@@ -7,7 +8,7 @@ from pathlib import Path
 import time
 
 from .mesh_codec import MeshNeedLine, MeshSnapshot, VerifiedMeshEvent
-from .wire import WireKeys, check, digest, open_body, snapshot
+from .wire import WireKeys, check, decode, digest, open_body, snapshot
 from ..errors import AppError
 
 NEEDS = (
@@ -21,23 +22,31 @@ NEEDS = (
 
 
 @lru_cache(maxsize=1)
-def load_keys(directory: str, stamp: tuple) -> WireKeys:
-    return WireKeys(Path(directory))
+def load_keys(files: tuple[Path, ...], stamp: tuple) -> WireKeys:
+    return WireKeys(*(file.read_bytes() for file in files))
+
+
+@lru_cache(maxsize=1)
+def load_bundle(encoded: str) -> WireKeys:
+    check(len(encoded) <= 8192)
+    parts = decode(b64decode(encoded, validate=True), 6144)
+    check(set(parts) == {0, 1, 2} and all(isinstance(value, bytes) for value in parts.values()))
+    return WireKeys(parts[0], parts[1], parts[2])
 
 
 def configured_keys():
     path = os.environ.get("RELIEF_MESH_GROUP")
-    if not path:
+    bundle = os.environ.get("RELIEF_MESH_BUNDLE")
+    if not path and not bundle:
         return None
     try:
-        group = Path(path)
-        files = (
-            group / "public/root.pub",
-            group / "public/directory.cbor",
-            group / "private/gateway.crkey",
-        )
-        stamp = tuple((s.st_ino, s.st_mtime_ns) for s in (f.stat() for f in files))
-        keys = load_keys(path, stamp)
+        if path:
+            group = Path(path)
+            files = (group / "public/root.pub", group / "public/directory.cbor", group / "private/gateway.crkey")
+            stamp = tuple((s.st_ino, s.st_mtime_ns) for s in (f.stat() for f in files))
+            keys = load_keys(files, stamp)
+        else:
+            keys = load_bundle(bundle)
         check(keys.directory[1] <= time.time() < keys.directory[2])
         return keys
     except Exception:

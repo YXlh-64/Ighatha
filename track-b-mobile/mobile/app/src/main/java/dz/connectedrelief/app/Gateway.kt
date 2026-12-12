@@ -18,7 +18,8 @@ class Gateway(private val repo: Repository) {
             URL(base.trimEnd('/') + "/api/v1/mesh/" + path).openConnection() as HttpsURLConnection
         try {
             connection.connectTimeout = 7000
-            connection.readTimeout = 10000
+            // The hosted API can be starting up when a relay first regains internet.
+            connection.readTimeout = 75000
             connection.instanceFollowRedirects = false
             connection.requestMethod = "POST"
             connection.doOutput = true
@@ -55,7 +56,8 @@ class Gateway(private val repo: Repository) {
                     }
                     repo.store.uploaded(p.id)
                 } catch (e: Rejected) {
-                    if (e.status in listOf(400, 409, 413, 422)) {
+                    // A proxy can return 400 for its HTTPS configuration before it checks the packet.
+                    if (e.status in listOf(409, 413, 422)) {
                         repo.store.rejectUpload(p.id)
                         repo.prefs.edit().putBoolean("gatewayRejected", true).apply()
                     } else {

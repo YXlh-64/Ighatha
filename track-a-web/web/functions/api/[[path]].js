@@ -1,6 +1,7 @@
 // Keep the Wabel session on the Pages origin. Bind these values in Production.
 export async function onRequest({ request, env }) {
   const incoming = new URL(request.url)
+  if (incoming.protocol !== 'https:') return new Response('HTTPS required.', { status: 400 })
   if (incoming.hostname !== env.SITE_HOST || !env.API_ORIGIN || !env.ORIGIN_KEY) {
     return new Response('API setup is incomplete.', { status: 503 })
   }

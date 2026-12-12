@@ -117,13 +117,13 @@ def snapshot(message, created):
 
 
 class WireKeys:
-    def __init__(self, group):
-        signed = decode((group / "public/directory.cbor").read_bytes(), 4096)
+    def __init__(self, root_public: bytes, signed_directory: bytes, gateway_credential: bytes):
+        signed = decode(signed_directory, 4096)
         self.public_directory = pack(signed)
-        root = ed25519.Ed25519PublicKey.from_public_bytes((group / "public/root.pub").read_bytes())
+        root = ed25519.Ed25519PublicKey.from_public_bytes(root_public)
         root.verify(signed[1], domain("CR-DIRECTORY-v1", signed[0]))
         self.directory = decode(signed[0], 4096)
-        key = decode((group / "private/gateway.crkey").read_bytes(), 256)
+        key = decode(gateway_credential, 256)
         self.seed = key[1]
         self.signer = ed25519.Ed25519PrivateKey.from_private_bytes(key[0])
         self.member = next(
