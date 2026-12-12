@@ -11,7 +11,7 @@ def _env(name: str, default: str = "") -> str:
 
 @dataclass(frozen=True)
 class Settings:
-    app_mode: str = field(default_factory=lambda: _env("APP_MODE", "demo"))
+    app_mode: str = field(default_factory=lambda: _env("APP_MODE", "standalone"))
     database_url: str = field(
         default_factory=lambda: _env(
             "DATABASE_URL", "postgresql+psycopg://relief:relief@localhost:5432/relief"
@@ -26,7 +26,7 @@ class Settings:
     secure_cookies: bool = field(
         default_factory=lambda: _env("SECURE_COOKIES", "false").lower() == "true"
     )
-    demo_password: str = field(default_factory=lambda: _env("DEMO_PASSWORD", ""))
+    local_password: str = field(default_factory=lambda: _env("WABEL_PASSWORD"))
     static_dir: str = field(default_factory=lambda: _env("STATIC_DIR", "/app/static"))
 
     llm_mode: str = field(default_factory=lambda: _env("LLM_MODE", "auto").lower())
@@ -60,7 +60,7 @@ class Settings:
     def migration_url(self):
         return self.migration_database_url or self.database_url
 
-    # Business limits (prototype decisions).
+    # Business limits.
     max_text_chars: int = 4000
     planner_time_budget_s: float = 2.0
     plan_ttl_minutes: int = 15

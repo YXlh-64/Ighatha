@@ -32,7 +32,7 @@ export function setCsrf(token: string) {
 export function newId(): string {
   const c = globalThis.crypto as Crypto & { randomUUID?: () => string }
   if (typeof c.randomUUID === 'function') return c.randomUUID()
-  // RFC 4122 v4 fallback (randomUUID needs a secure context; LAN demos may use plain HTTP)
+  // RFC 4122 v4 fallback (randomUUID needs a secure context; local networks may use plain HTTP)
   const b = c.getRandomValues(new Uint8Array(16))
   b[6] = (b[6] & 0x0f) | 0x40
   b[8] = (b[8] & 0x3f) | 0x80

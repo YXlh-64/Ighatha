@@ -13,7 +13,7 @@ from app.adapters.wire import decode, digest, pack
 from app.db import transaction
 from app.models import Incident, MeshEvent, Need
 from .helpers import accept_task, add_need, assign, deliver, incident, triage
-from app.seed import did
+from .fixtures import did
 
 CP = os.environ.get("RELIEF_TEST_CLASSPATH")
 pytestmark = pytest.mark.skipif(not CP, reason="use :core:platformInteropTest for the Kotlin test driver")
@@ -182,7 +182,7 @@ def test_tls_gateway(group, app, api, tmp_path):
     import httpx
 
     sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts"))
-    from demo_tls import certificates
+    from local_tls import certificates
 
     tls = tmp_path / "tls"
     cert, key = certificates(tls, "127.0.0.1")
@@ -257,7 +257,7 @@ def test_real_mesh_case_in_browser(group, monkeypatch, tmp_path):
     web = Path(__file__).resolve().parents[2] / "web"
     assert (web / "dist/index.html").is_file(), "Run npm run build before the browser test"
     sys.path.insert(0, str(web.parent / "scripts"))
-    from demo_tls import certificates
+    from local_tls import certificates
 
     monkeypatch.setenv("STATIC_DIR", str(web / "dist"))
     reset_settings()

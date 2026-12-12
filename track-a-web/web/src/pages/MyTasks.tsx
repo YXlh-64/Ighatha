@@ -61,7 +61,7 @@ export default function MyTasks({pending=false,view='personal'}:{pending?:boolea
         </div>
       </header>
       {view==='field' && pending && <p className="muted">{t('space.noPermissions')}</p>}
-      {me.data && view==='personal' && <details className="card" open={pending || undefined}><summary>{t('vol.profile')}</summary>
+      {me.data && view==='personal' && <details id="profile" className="card" open={pending || undefined}><summary>{t('vol.profile')}</summary>
         <div className="row">{me.data.skills.map(row=><span className={'chip '+(row.verified?'ok':'')} key={row.skill}>
           {t('skill.'+row.skill,row.skill)} · {t(row.verified?'space.verify':'space.inReview')}</span>)}</div>
         <form onSubmit={e=>{e.preventDefault();const f=new FormData(e.currentTarget);void update(()=>api.patch('/volunteers/me',{expected_version:me.data!.version,
@@ -91,7 +91,7 @@ export default function MyTasks({pending=false,view='personal'}:{pending?:boolea
           <TaskCard key={task.id} task={task} onDone={tasks.reload} />
         ))}
       </div>
-      {!pending && !tasks.error && <details className="card"><summary>{t('space.history')} · {history.length}</summary>
+      {!pending && !tasks.error && <details id="history" className="card"><summary>{t('space.history')} · {history.length}</summary>
         {!history.length && <Empty text={t('tasks.empty')}/>}
         {history.map(task=><TaskCard key={task.id} task={task} onDone={tasks.reload}/>)}
       </details>}

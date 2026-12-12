@@ -1,5 +1,5 @@
 from uuid import uuid4
-from app.seed import did
+from .fixtures import did
 
 
 def stock_water(api, *, stop_after="stock", expires_at=None):

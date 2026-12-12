@@ -77,7 +77,7 @@ def set_codec(codec: MeshCodec | None) -> None:
 
 
 def event_from_fixture(data: dict[str, Any], gateway_id: str | None = None) -> VerifiedMeshEvent:
-    """Build an already-verified event from protocol/fixtures JSON (tests and demo seeding only)."""
+    """Build an already-verified event from protocol/fixtures JSON (integration tests only)."""
     snap = data.get("snapshot")
     snapshot = None
     if snap is not None:

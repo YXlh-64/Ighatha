@@ -1,5 +1,11 @@
 # Override for the browser test stack: model off (never calls a provider), separate project/volume.
 services:
+  db:
+    environment:
+      POSTGRES_DB: relief_test
   app:
     environment:
+      DATABASE_URL: postgresql+psycopg://relief:${POSTGRES_PASSWORD}@db:5432/relief_test
+      BROWSER_TEST_PASSWORD: ${BROWSER_TEST_PASSWORD:?run scripts/e2e.sh}
+      APP_MODE: "browser-test"
       LLM_MODE: "off"

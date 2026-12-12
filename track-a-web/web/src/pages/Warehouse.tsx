@@ -71,7 +71,7 @@ export default function Warehouse({me,org}:{me:Me;org:string}) {
     </div>}
     {warehouse && <ReviewReservations key={warehouse.id} site={warehouse} reload={stock.reload}/>}
     <WarehouseControls key={wid} me={me} site={warehouse} reload={stock.reload}/>
-    {warehouse && history.data && <div className="card"><h2>{t('stock.ledger')}</h2>{history.data.items.length===0 && <Empty/>}
+    {warehouse && history.data && <div className="card"><h2 id="ledger">{t('stock.ledger')}</h2>{history.data.items.length===0 && <Empty/>}
       <div className="table-wrap"><table><thead><tr><th>{t('common.updated')}</th><th>{t('stock.action')}</th><th>{t('con.product')}</th><th>{t('req.qty')}</th></tr></thead>
         <tbody>{history.data.items.map(m=><tr key={m.id}><td><Id>{fmtTime(m.at)}</Id></td><td>{t('move.'+m.kind,m.kind)}</td>
           <td>{lang==='ar'?m.item_ar:m.item}</td><td><Id>{m.quantity} {t('unit.'+m.unit,m.unit)}</Id></td></tr>)}</tbody></table></div>
@@ -103,7 +103,7 @@ function WarehouseControls({me,site,reload}:{me:Me;site?:WarehouseRow;reload:()=
   }
   const products=<Field label={t('con.product')}><select name="item" required defaultValue=""><option value="">—</option>{items.data?.map(i=><option value={i.id} key={i.id}>{lang==='ar'?i.name_ar:i.name} · {i.unit}</option>)}</select></Field>
   return <section className="card"><ErrorBox error={error||items.error||alerts.error||orgs.error} onRetry={()=>{items.reload();alerts.reload();orgs.reload()}}/>
-    {site && <><h2>{t('stock.alerts')}</h2>{alerts.data?.length===0?<Empty/>:<ul>{alerts.data?.map((a,i)=>
+    {site && <><h2 id="alerts">{t('stock.alerts')}</h2>{alerts.data?.length===0?<Empty/>:<ul>{alerts.data?.map((a,i)=>
       <li key={i}>{t('stock.'+a.kind)} · {lang==='ar'?a.item_ar:a.item} · {a.quantity} {a.unit} {a.threshold!==undefined && ' / '+a.threshold}</li>)}</ul>}
     <details><summary>{t('stock.threshold')}</summary><form onSubmit={e=>void save(e,f=>request('PUT','/warehouses/'+site.id+'/threshold',{
        item_id:f.get('item'),minimum:Number(f.get('min')),maximum:Number(f.get('max'))}))}>{products}

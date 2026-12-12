@@ -1,16 +1,13 @@
-"""Deterministic synthetic demo data (fictional places, people and stock). Runs once."""
+"""Deterministic integration fixtures for disposable PostgreSQL databases."""
 from __future__ import annotations
 
-import logging
-import secrets
 import uuid
 from datetime import timedelta
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from .config import get_settings
-from .models import (
+from app.models import (
     AppMeta,
     Area,
     Family,
@@ -26,9 +23,8 @@ from .models import (
     WarehouseArea,
     utcnow,
 )
-from .security import hash_password
+from app.security import hash_password
 
-log = logging.getLogger("relief.seed")
 NS = uuid.UUID("6f1c1d1e-8f3a-4c55-9a43-2f6d3c1b0a00")
 
 
@@ -38,10 +34,10 @@ def did(name: str) -> uuid.UUID:
 
 
 ORGS = [
-    ("org.intake", "Relief Coordination Cell (demo)", True, True),
-    ("org.atlas", "Atlas Association (demo)", True, False),
-    ("org.amel", "Amel Association (demo)", True, False),
-    ("org.pending", "Sunrise Association (demo, pending)", False, False),
+    ("org.intake", "Relief Coordination Cell", True, True),
+    ("org.atlas", "Atlas Association", True, False),
+    ("org.amel", "Amel Association", True, False),
+    ("org.pending", "Sunrise Association", False, False),
 ]
 AREAS = [
     ("area.school", "School Quarter", "حي المدرسة"),
@@ -60,10 +56,10 @@ ITEMS = [
 ]
 # login, display name, admin, [(org, role)], volunteer (org, area, skills verified, unverified)
 USERS = [
-    ("admin", "Demo Administrator", True, [], None),
+    ("admin", "Administrator", True, [], None),
     ("coord", "Samira (coordinator)", False,
      [("org.intake", "coordinator"), ("org.atlas", "coordinator"), ("org.amel", "coordinator")], None),
-    ("store.atlas", "Atlas stock manager (demo)", False, [("org.atlas","warehouse_manager")], None),
+    ("store.atlas", "Atlas stock manager", False, [("org.atlas","warehouse_manager")], None),
     ("coord.atlas", "Karim (Atlas coordinator)", False, [("org.atlas", "coordinator")], None),
     ("vol.atlas", "Yacine (Atlas volunteer)", False, [("org.atlas", "volunteer")],
      ("org.atlas", "area.hall", ["delivery", "driving"], [])),
@@ -72,32 +68,13 @@ USERS = [
     ("vol.new", "Omar (unverified volunteer)", False, [("org.atlas", "volunteer")],
      ("org.atlas", "area.hall", [], ["delivery"])),
 ]
-DEMO_LOGINS = [u[0] for u in USERS]
 
 
-def seed_demo(db: Session, password: str | None = None) -> bool:
-    if db.get(AppMeta, "demo_seeded") is not None:
-        uid = did("user.store.atlas")
-        if db.get(User,uid) is None:
-            account = db.get(User,did("user.coord"))
-            if account:
-                db.add(User(id=uid,login="store.atlas",display_name="Atlas stock manager (demo)",
-                            password_hash=hash_password(password or get_settings().demo_password or secrets.token_urlsafe(32))))
-                db.flush()
-                member = Membership(user_id=uid, org_id=did("org.atlas"), role="warehouse_manager", status="approved")
-                db.add(member)
-                db.flush()
-                if db.get(Warehouse, did("wh.atlas")):
-                    db.add(WarehouseGrant(membership_id=member.id, warehouse_id=did("wh.atlas")))
-        from sqlalchemy.dialects.postgresql import insert
-        for code, name, name_ar, category, unit in ITEMS:
-            db.execute(insert(Item).values(id=did(f"item.{code}"), code=code, name=name, name_ar=name_ar,
-                                           category=category, unit=unit).on_conflict_do_nothing())
+def seed_fixtures(db: Session, password: str) -> bool:
+    if not db.get_bind().url.database.endswith("_test") or not password:
+        raise RuntimeError("Browser fixtures require a test database and credentials")
+    if db.get(AppMeta, "fixtures_loaded"):
         return False
-    password = password or get_settings().demo_password
-    if not password:
-        password = secrets.token_urlsafe(12)
-        log.warning("DEMO_PASSWORD absent; generated ephemeral demo credentials")
     now = utcnow()
     pw_hash = hash_password(password)
 
@@ -154,20 +131,9 @@ def seed_demo(db: Session, password: str | None = None) -> bool:
     db.add_all(lots)
     db.flush()
     for lot in lots:
-        db.add(StockMovement(lot_id=lot.id, kind="receipt", quantity=lot.on_hand, reason="demo seed"))
+        db.add(StockMovement(lot_id=lot.id, kind="receipt", quantity=lot.on_hand, reason="Opening balance"))
     db.add(Family(id=did("family.1"), opaque_ref="FAM-0001", household_size=5, area_id=did("area.hall"),
                   org_id=did("org.intake")))
-    db.add(AppMeta(key="demo_seeded", value=now.isoformat()))
+    db.add(AppMeta(key="fixtures_loaded", value=now.isoformat()))
     db.flush()
     return True
-
-
-def demo_accounts() -> list[dict[str, str]]:
-    roles = {"store.atlas": "warehouse manager (Atlas)", "admin": "admin", "coord": "coordinator (intake, Atlas, Amel)",
-             "coord.atlas": "coordinator (Atlas only)", "vol.atlas": "volunteer (Hall Quarter)",
-             "vol.amel": "volunteer (School Quarter)", "vol.new": "volunteer (unverified skill)"}
-    return [{"login": k, "role": v} for k, v in roles.items()]
-
-
-def is_seeded(db: Session) -> bool:
-    return db.execute(select(AppMeta.key).where(AppMeta.key == "demo_seeded")).first() is not None

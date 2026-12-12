@@ -1,8 +1,8 @@
 {
   "_comment": "SYNTHETIC verified cancellation marker for the same incident key, revision 3.",
-  "event_id": "evt-demo-school-0003",
+  "event_id": "evt-school-0003",
   "event_digest": "sha256:aa11bb22cc33dd44ee55ff66aa77bb88cc99dd00ee11ff22aa33bb44cc55dd66",
-  "owner_fingerprint": "fp-demo-owner-7f3a",
+  "owner_fingerprint": "fp-owner-7f3a",
   "request_id": "req-0001",
   "source_revision": 3,
   "kind": "cancel",

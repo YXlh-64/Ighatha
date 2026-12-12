@@ -118,7 +118,6 @@ def impact(db: Session = Depends(get_db)):
             Organization.approved, ~Organization.is_default_intake)),
         "missions": db.scalar(select(func.count(Task.id)).where(Task.state == "done")),
         "donations": db.scalar(select(func.count(Donation.id)).where(Donation.status == "STOCKED")),
-        "demo": get_settings().app_mode == "demo",
     }
 
 
@@ -159,7 +158,7 @@ def _require_codec():
     if codec is None:
         raise AppError(503, "mesh_codec_unavailable",
                        "Network mesh ingestion is disabled until the team codec and trust keys are "
-                       "installed. Use the verified fixture for tests and demos.")
+                       "installed. Contact the gateway administrator.")
     return codec
 
 

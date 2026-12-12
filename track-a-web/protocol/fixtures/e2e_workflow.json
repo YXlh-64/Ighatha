@@ -1,9 +1,9 @@
 {
   "_comment": "Shared synthetic end-to-end scenario for the UI, mobile and backend developers (README §9). All names and places are fictional.",
   "warehouses": [
-    {"name": "Atlas depot", "org": "Atlas Association (demo)", "stock": {"water_kit": 1, "blanket": 6},
+    {"name": "Atlas depot", "org": "Atlas Association", "stock": {"water_kit": 1, "blanket": 6},
      "coverage": {"School Quarter": 1, "Hall Quarter": 2}},
-    {"name": "Amel depot", "org": "Amel Association (demo)", "stock": {"water_kit": 1},
+    {"name": "Amel depot", "org": "Amel Association", "stock": {"water_kit": 1},
      "coverage": {"School Quarter": 3, "Hall Quarter": null}}
   ],
   "steps": [

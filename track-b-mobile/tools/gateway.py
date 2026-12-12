@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Local demo Part B gateway. Only the TLS mesh routes are exposed to phones."""
+"""Local Part B gateway. Only the TLS mesh routes are exposed to phones."""
 
 import argparse
 import hmac

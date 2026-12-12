@@ -1,8 +1,8 @@
 {
-  "_comment": "SYNTHETIC, ALREADY-VERIFIED gateway event (post-codec shape). Not a signed CBOR test vector. Fed directly into services.mesh.ingest_verified_event by tests and the demo CLI; never accepted on a public route.",
-  "event_id": "evt-demo-school-0001",
+  "_comment": "SYNTHETIC, ALREADY-VERIFIED gateway event (post-codec shape). Not a signed CBOR test vector. Fed directly into services.mesh.ingest_verified_event by integration tests; never accepted on a public route.",
+  "event_id": "evt-school-0001",
   "event_digest": "sha256:9b1f0c3e5a7d2b4f6e8a0c1d3e5f7a9b0c2d4e6f8a1b3c5d7e9f0a2b4c6d8e0f",
-  "owner_fingerprint": "fp-demo-owner-7f3a",
+  "owner_fingerprint": "fp-owner-7f3a",
   "request_id": "req-0001",
   "source_revision": 1,
   "kind": "snapshot",

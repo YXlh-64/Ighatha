@@ -2,13 +2,13 @@
 rows never inflate incident or household counts."""
 from __future__ import annotations
 
-from app.seed import did
+from .fixtures import did
 
-from .helpers import accept_task, add_need, assign, deliver, incident, ingest, setup_demo_requests, triage
+from .helpers import accept_task, add_need, assign, deliver, incident, ingest, setup_requests, triage
 
 
 def test_10_6_4_example_reconciles(api):
-    ids = setup_demo_requests(api)
+    ids = setup_requests(api)
     coord = ids["coord"]
     with_lot = str(did("lot.atlas.blanket"))
     r = coord.post("/stock/movements", json={"kind": "reserve", "need_id": ids["hall_blankets"], "lot_id": with_lot,
@@ -50,7 +50,7 @@ def test_repeated_relays_do_not_inflate_counts(api):
 
 
 def test_households_counted_only_when_linked(api):
-    ids = setup_demo_requests(api)
+    ids = setup_requests(api)
     coord = ids["coord"]
     assert coord.get("/analytics").json()["linked_households"] == 0
     triage(coord, ids["hall"], family_id=str(did("family.1")))
@@ -62,7 +62,7 @@ def test_households_counted_only_when_linked(api):
 
 
 def test_unknown_quantities_and_services_are_counted_separately(api):
-    ids = setup_demo_requests(api)
+    ids = setup_requests(api)
     coord = ids["coord"]
     r = coord.post("/needs", json={"incident_id": ids["hall"], "kind": "goods", "category": "food",
                                    "label": "Infant milk", "quantity": None})

@@ -49,6 +49,16 @@ export default function Login({ onLogin, register, association, initialMode }: P
   }
 
   const destination = signup ? '/login' : '/register'
+  if (pending)
+    return (
+      <section className="card auth">
+        <h1>{t('auth.created')}</h1>
+        <p role="status">{t(association ? 'auth.nextOrg' : volunteer ? 'join.pending' : 'con.accountReady')}</p>
+        <a className="btn" href={association ? '#/login?association=1' : '#/login'}>
+          {t('nav.login')}
+        </a>
+      </section>
+    )
   return (
     <section className="card auth">
       {association && (
@@ -59,11 +69,7 @@ export default function Login({ onLogin, register, association, initialMode }: P
         </div>
       )}
       <h1>{t(signup ? 'con.register' : 'login.title')}</h1>
-      {pending && (
-        <p className="alert alert-ok" role="status">
-          {t(volunteer ? 'join.pending' : 'con.accountReady')}
-        </p>
-      )}
+      {!signup && <p>{t('auth.one')}</p>}
       <form onSubmit={submit}>
         {signup && (
           <>
@@ -157,7 +163,7 @@ export default function Login({ onLogin, register, association, initialMode }: P
           {t(signup ? 'nav.login' : 'con.register')}
         </a>
       </p>
-      {!association && <a href="#/association">{t('org.register')}</a>}
+      {signup && !association && <a href="#/association">{t('org.register')}</a>}
     </section>
   )
 }

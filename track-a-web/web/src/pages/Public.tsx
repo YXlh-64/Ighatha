@@ -15,6 +15,7 @@ import {
   Wifi,
   X,
 } from 'lucide-react'
+import Ayah from './Ayah'
 import { api } from '../api'
 import { ErrorBox, Loading, useLoad } from '../components'
 import { useI18n } from '../i18n'
@@ -39,13 +40,14 @@ export function Logo({ dark = false }) {
   )
 }
 
-export function PublicHeader({ path }: { path: string }) {
+export function PublicHeader({ path, association }: { path: string; association: boolean }) {
+  const signIn = association ? '#/login?association=1' : '#/login'
   const { t } = useI18n()
   const [open, setOpen] = useState(false)
   return (
     <header className="public-header">
       <div className="wrap">
-        <Logo />
+        {!['/', '/give', '/how', '/about'].includes(path) && <Logo />}
         <nav className={open ? 'expanded' : ''} aria-label={t('nav.menu')}>
           {['home', 'about', 'how', 'give'].map((key) => {
             const to = key === 'home' ? '/' : '/' + key
@@ -62,8 +64,8 @@ export function PublicHeader({ path }: { path: string }) {
           })}
         </nav>
         <Language />
-        <a className="btn" href="#/login" onClick={() => setOpen(false)}>
-          {t('nav.login')}
+        <a className="btn" href={path === '/login' ? '#/request' : signIn} onClick={() => setOpen(false)}>
+          {t(path === '/login' ? 'nav.request' : 'nav.login')}
         </a>
         <button
           className="toggle-nav"
@@ -83,10 +85,11 @@ const options = [
   { id: 'volunteer', Icon: HandHeart },
   { id: 'both', Icon: HeartHandshake },
 ]
-type Impact = { associations: number; missions: number; donations: number; demo: boolean }
+type Impact = { associations: number; missions: number; donations: number }
 
 export function Home({ path }: { path: string }) {
   const { t } = useI18n()
+  const [choice, setChoice] = useState('donate')
   const impact = useLoad((s) => api.get<Impact>('/impact', undefined, s), [])
   useEffect(() => {
     if (path === '/') window.scrollTo(0, 0)
@@ -96,43 +99,48 @@ export function Home({ path }: { path: string }) {
     <div className="home">
       <section className="hero pattern">
         <div className="wrap">
-          <div>
-            <span className="kicker">{t('site.label')}</span>
-            <h1>
-              {t('site.head')}
-              <br />
-              <em>{t('site.emphasis')}</em>
-            </h1>
-            <p>{t('site.intro')}</p>
-            <div className="hero-actions">
-              <a className="btn orange" href="#/request">
-                <Siren />
-                {t('site.request')}
-              </a>
-              <a className="btn outline" href="#/give">
-                <HandHeart />
-                {t('site.help')}
-              </a>
-            </div>
+          <Logo />
+          <Ayah />
+          <h1>{t('site.label')}</h1>
+          <p>{t('site.intro')}</p>
+          <div className="hero-actions">
+            <a className="btn orange" href="#/request">
+              <Siren />
+              {t('site.request')}
+            </a>
+            <a className="btn outline" href="#/give">
+              <HandHeart />
+              {t('site.help')}
+            </a>
           </div>
-          <img className="illustration" src="/volunteers.png" alt="" />
         </div>
       </section>
       <section className="wrap band" id="give">
         <span className="kicker">{t('nav.give')}</span>
         <h2>{t('site.options')}</h2>
-        <div className="options">
+        <div className="options" role="radiogroup" aria-label={t('con.mode')}>
           {options.map(({ id, Icon }) => (
-            <a key={id} className={'option ' + id} href={'#/register?mode=' + id}>
-              <Icon size={36} strokeWidth={1.7} />
-              <h3>{t('site.' + id)}</h3>
-              <p>{t('site.' + id + 'Body')}</p>
-              <span>
-                {t('site.start')}
-                <ArrowRight className="forward" size={20} />
-              </span>
-            </a>
+            <label key={id} className={'option ' + id}>
+              <input
+                type="radio"
+                name="contribution"
+                checked={choice === id}
+                aria-label={t('site.' + id)}
+                onChange={() => setChoice(id)}
+              />
+              <Icon size={30} strokeWidth={1.7} />
+              <strong>{t('site.' + id)}</strong>
+              <span>{t('site.' + id + 'Body')}</span>
+            </label>
           ))}
+        </div>
+        <div className="choice-actions">
+          <a className="btn orange" href={'#/register?mode=' + choice}>
+            {t('con.register')} <ArrowRight className="forward" size={17} />
+          </a>
+          <a href="#/login">
+            {t('site.return')} {t('nav.login')}
+          </a>
         </div>
       </section>
       <section id="about" className="about">
@@ -183,7 +191,6 @@ export function Home({ path }: { path: string }) {
         {impact.loading && <Loading />}
         {impact.data && (
           <>
-            {impact.data.demo && <small>{t('app.demo')}</small>}
             <dl>
               {(['associations', 'missions', 'donations'] as const).map((k) => (
                 <div key={k}>

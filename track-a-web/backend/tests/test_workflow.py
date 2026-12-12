@@ -3,7 +3,7 @@ with the model switched off (manual extraction)."""
 from __future__ import annotations
 
 from app import db as dbmod
-from app.seed import did
+from .fixtures import did
 
 from .helpers import (
     accept_task,
@@ -11,16 +11,16 @@ from .helpers import (
     deliver,
     incident,
     plan_preview,
-    setup_demo_requests,
+    setup_requests,
 )
 
 
-def test_full_demo_flow_with_model_off(api):
+def test_full_request_flow_with_model_off(api):
     # Model off: preview falls back to manual entry and the flow continues.
     r = api().post("/intake/preview", json={"text": "في القاعة نحتاجو un kit d'eau و10 بطانيات"})
     assert r.status_code == 200 and r.json()["status"] == "manual" and r.json()["reason"] == "disabled"
 
-    ids = setup_demo_requests(api)
+    ids = setup_requests(api)
     coord = ids["coord"]
     # Two gateway uploads → one incident; plus the hall web request.
     assert coord.get("/incidents").json()["total"] == 2
@@ -118,7 +118,7 @@ def test_text_limit_and_field_errors(api):
 
 
 def test_cancellation_releases_reservations_and_keeps_deliveries(api):
-    ids = setup_demo_requests(api)
+    ids = setup_requests(api)
     coord = ids["coord"]
     r = coord.post("/stock/movements", json={"kind": "reserve", "need_id": ids["hall_blankets"],
                                              "lot_id": str(did("lot.atlas.blanket")), "quantity": 3})
@@ -133,7 +133,7 @@ def test_cancellation_releases_reservations_and_keeps_deliveries(api):
 
 
 def test_version_conflict_on_stale_triage(api):
-    ids = setup_demo_requests(api)
+    ids = setup_requests(api)
     coord = ids["coord"]
     r = coord.post(f"/incidents/{ids['hall']}/triage",
                    json={"expected_version": 1, "reviewed_severity": "critical", "reason": "x"})

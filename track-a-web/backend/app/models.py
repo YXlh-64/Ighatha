@@ -601,7 +601,7 @@ class AuditEvent(Base):
 
 
 class AppMeta(Base):
-    """Small key/value table, e.g. to record that demo seeding ran once."""
+    """Small key/value table recording initialization and other application metadata."""
 
     __tablename__ = "app_meta"
     key: Mapped[str] = mapped_column(String(60), primary_key=True)

@@ -32,7 +32,7 @@ export function AssociationApplication() {
   return <section className="card narrow">
     <span className="kicker">{t('space.group')}</span>
     <h1>{t('org.register')}</h1>
-    <p>{t('site.apply')}</p>
+    <p>{t('org.instructions')}</p>
     {submitted ? <p role="status" className="alert alert-ok">{t('org.pending')}</p> :
       <form onSubmit={e=>{
         e.preventDefault()
@@ -77,7 +77,7 @@ export default function Contributions({me,onUpdate,personal,org,params}:Props) {
         <button disabled={join.busy}>{t('con.apply')}</button></form><ErrorBox error={join.error}/></details>}
     {personal && <OfferForm expanded={list.data?.total===0} orgs={orgs.data??[]} onSaved={()=>{setOffset(0);void list.reload()}}/>}
     <div className="page-head">
-      <h2>{t('con.history')}</h2>
+      <h2 id="donations">{t('con.history')}</h2>
       {!personal && <Field label={t('con.view')}><select value={queue} onChange={e=>{setQueue(e.target.value);setOffset(0)}}>
         <option value="">{t('inbox.filter.all')}</option>
         {me.coordinator_orgs.length>0 && <option value="review">{t('space.review')}</option>}
@@ -98,7 +98,7 @@ function OfferForm({orgs,onSaved,expanded}:{orgs:Org[];expanded:boolean;onSaved:
   const products = useLoad(s=>api.get<Item[]>('/items',undefined,s),[])
   const [rows,setRows] = useState([newId()]), [saved,setSaved] = useState(false)
   const submit = useSubmission()
-  return <details className="card" open={expanded}><summary>{t('con.donate')}</summary>
+  return <details id="offer" className="card" open={expanded}><summary>{t('con.donate')}</summary>
     <form onChange={()=>setSaved(false)} onSubmit={e=>{
       e.preventDefault()
       const form=e.currentTarget, data=new FormData(form)

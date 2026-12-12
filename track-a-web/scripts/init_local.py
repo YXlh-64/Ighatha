@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
-"""Prepare a local demo environment. Safe to run repeatedly.
+"""Prepare a local Wabel environment. Safe to run repeatedly.
 
 - Creates .env from .env.example if missing; keeps every value you already set.
-- Generates only missing local secrets: POSTGRES_PASSWORD, SESSION_SECRET, DEMO_PASSWORD.
+- Generates only missing local secrets: POSTGRES_PASSWORD, SESSION_SECRET, WABEL_PASSWORD.
 - Never asks for, prints or transmits AIGRID_API_KEY. Uses only the Python standard library.
 """
+
 from __future__ import annotations
 
 import secrets
@@ -17,7 +18,7 @@ EXAMPLE = ROOT / ".env.example"
 GENERATED = {
     "POSTGRES_PASSWORD": lambda: secrets.token_urlsafe(24),
     "SESSION_SECRET": lambda: secrets.token_urlsafe(48),
-    "DEMO_PASSWORD": lambda: "demo-" + secrets.token_urlsafe(9),
+    "WABEL_PASSWORD": lambda: secrets.token_urlsafe(15),
 }
 
 
@@ -58,26 +59,22 @@ def main() -> int:
                 lines.append(f"{key}={value}")
             current[key] = value
             filled.append(key)
+    if current.get("APP_MODE") == "demo":
+        lines = ["APP_MODE=local" if line.startswith("APP_MODE=") else line for line in lines]
     ENV.write_text("\n".join(lines) + "\n", encoding="utf-8")
     try:
         ENV.chmod(0o600)
     except OSError:
         pass
 
-    print(f"{'Created' if created else 'Updated'} {ENV.name}" + (f" (generated: {', '.join(filled)})" if filled else " (no changes needed)"))
+    print(
+        f"{'Created' if created else 'Updated'} {ENV.name}"
+        + (f" (generated: {', '.join(filled)})" if filled else " (no changes needed)")
+    )
     print()
-    print("Demo accounts (local only): admin, coord, coord.atlas, vol.atlas, vol.amel, vol.new")
-    print(f"Demo password: {current['DEMO_PASSWORD']}")
-    print("  (it is stored in .env as DEMO_PASSWORD; the database is seeded with it on first start)")
-    print()
-    key_set = bool(current.get("AIGRID_API_KEY"))
-    print(f"AI Grid preview: {'key present' if key_set else 'no key, manual entry only'} (LLM_MODE={current.get('LLM_MODE', 'auto')})")
-    if not key_set:
-        print("  Optional: open .env in an editor and set AIGRID_API_KEY=... yourself, then run")
-        print("  docker compose up -d --force-recreate app")
-    print()
-    print("Native demo: .venv/bin/python scripts/local_demo.py")
-    print("Compose demo: docker compose up --build")
+    print("Local accounts: admin, coord, warehouse, field, responder, volunteer, donor, baraka")
+    print("The password is stored in .env as WABEL_PASSWORD.")
+    print("Start Wabel with .venv/bin/python scripts/run_local.py")
     return 0
 
 

@@ -26,13 +26,19 @@ val LocalArabic = compositionLocalOf { false }
 
 @Composable fun t(en: String, ar: String) = if (LocalArabic.current) ar else en
 
+private val arabicDisplay = FontFamily(Font(R.font.markazi_arabic_700, FontWeight.Bold))
+private val latinDisplay = FontFamily(Font(R.font.markazi_latin_700, FontWeight.Bold))
+
+@Composable
+private fun displayFamily() = if (LocalArabic.current) arabicDisplay else latinDisplay
+
 @Composable
 fun heading(text: String) =
-    Text(text, color = Ink, fontSize = TypeTitle, lineHeight = 35.sp, fontWeight = FontWeight.Bold)
+    Text(text, color = Pine, fontFamily = displayFamily(), fontSize = TypeTitle, lineHeight = 35.sp, fontWeight = FontWeight.Bold)
 
 @Composable
 fun section(text: String) =
-    Text(text, color = Ink, fontSize = TypeSection, lineHeight = 25.sp, fontWeight = FontWeight.SemiBold)
+    Text(text, color = Pine, fontFamily = displayFamily(), fontSize = TypeSection, lineHeight = 30.sp, fontWeight = FontWeight.Bold)
 
 @Composable fun note(text: String) = Text(text, color = Muted, fontSize = TypeCaption, lineHeight = 21.sp)
 
@@ -86,12 +92,12 @@ fun Glyph(name: String, color: Color, dp: Int = 24) {
 }
 
 private val arabicFamily = FontFamily(
-    Font(R.font.noto_arabic_400, FontWeight.Normal),
-    Font(R.font.noto_arabic_700, FontWeight.Bold),
+    Font(R.font.alan_arabic_400, FontWeight.Normal),
+    Font(R.font.alan_arabic_700, FontWeight.Bold),
 )
 private val latinFamily = FontFamily(
-    Font(R.font.dm_sans_400, FontWeight.Normal),
-    Font(R.font.dm_sans_700, FontWeight.Bold),
+    Font(R.font.alan_latin_400, FontWeight.Normal),
+    Font(R.font.alan_latin_700, FontWeight.Bold),
 )
 
 fun wabelTypography(arabic: Boolean): Typography {
@@ -118,18 +124,16 @@ fun Brand() {
 }
 
 fun Modifier.wabelPattern(color: Color) = drawBehind {
-    val step = 38.dp.toPx()
+    val step = 44.dp.toPx()
+    val stroke = color.copy(alpha = .115f)
+    val unit = 1.dp.toPx()
     for (row in 0..(size.height / step).toInt()) {
         for (column in 0..(size.width / step).toInt()) {
-            val center = Offset((column + 0.25f + (row % 2) * .4f) * step, (row + .5f) * step)
-            rotate(22f, center) {
-                drawRect(
-                    color.copy(alpha = .085f),
-                    center - Offset(6.dp.toPx(), 11.dp.toPx()),
-                    androidx.compose.ui.geometry.Size(12.dp.toPx(), 22.dp.toPx()),
-                    style = Stroke(1.dp.toPx()),
-                )
-            }
+            val center = Offset((column + .2f + (row % 2) * .45f) * step, (row + .45f) * step)
+            val length = if ((row + column) % 3 == 0) 7f else 4f
+            val direction = Offset(-.33f, 1f) * (unit * length)
+            drawLine(stroke, center - direction, center + direction, 1.5f * unit, StrokeCap.Round)
+            if (length == 7f) drawCircle(stroke, 2.25f * unit, center + direction)
         }
     }
 }

@@ -52,7 +52,7 @@ export default function Admin({userId}:{userId:string}) {
       {overview.data && <div className="metrics admin-metrics">{Object.entries(overview.data).map(([k,v])=><span key={k}>{t('admin.'+k)} <b>{v}</b></span>)}</div>}
       <div className="cols">
         <div className="card">
-          <h2>{t('space.group')}</h2>
+          <h2 id="applications">{t('space.group')}</h2>
           {orgs.data && !orgs.data.some(o=>o.status==='pending') && <p className="muted">{t('space.noApplications')}</p>}
           <details><summary>{t('org.register')}</summary>
           <form onSubmit={e=>{e.preventDefault();void act('/organizations',()=>{orgs.reload();setName('')},{name})}}>
@@ -82,7 +82,7 @@ export default function Admin({userId}:{userId:string}) {
           </ul>
         </div>
         <div className="card">
-          <h2>{t('admin.accounts')}</h2>
+          <h2 id="accounts">{t('admin.accounts')}</h2>
           <Field label={t('admin.find')}><input type="search" dir="auto" value={search} onChange={e=>setSearch(e.target.value)}/></Field>
           <ul>
             {(accounts.data ?? []).filter(a=>(a.display_name+' '+a.login).toLowerCase().includes(search.trim().toLowerCase())).map((a) => (
@@ -110,7 +110,7 @@ export default function Admin({userId}:{userId:string}) {
       </div>
       <AdminDelegations userId={userId} orgs={orgs.data??[]}/>
       <div className="card">
-        <h2>{t('admin.audit')}</h2>
+        <h2 id="audit">{t('admin.audit')}</h2>
         <div className="table-wrap">
           <table className="compact">
             <tbody>
@@ -166,7 +166,7 @@ function AdminDelegations({userId,orgs}:{userId:string;orgs:Org[]}) {
   const {t}=useI18n()
   const [org,setOrg]=useState('')
   const roster=useLoad(s=>org?api.get<Roster>(`/organizations/${org}/roster`,undefined,s):Promise.resolve(null),[org])
-  return <details className="card"><summary>{t('perm.title')}</summary>
+  return <details id="permissions" className="card"><summary>{t('perm.title')}</summary>
     <Field label={t('admin.orgs')}><select value={org} onChange={e=>setOrg(e.target.value)}>
       <option value="">—</option>{orgs.filter(o=>o.approved).map(o=><option key={o.id} value={o.id}>{o.name}</option>)}</select></Field>
     <ErrorBox error={roster.error} onRetry={roster.reload}/>

@@ -1,11 +1,11 @@
 from sqlalchemy import text
 from app.db import transaction
-from app.seed import did
-from .helpers import incident, setup_demo_requests, triage
+from .fixtures import did
+from .helpers import incident, setup_requests, triage
 
 
 def test_target_accepts_before_case_access(api):
-    data = setup_demo_requests(api)
+    data = setup_requests(api)
     source, dest, iid = data["coord"], api("coord.atlas"), data["hall"]
     assert dest.get(f"/incidents/{iid}").status_code == 404
     offer = source.post(
@@ -26,7 +26,7 @@ def test_target_accepts_before_case_access(api):
 
 
 def test_verified_household_dashboard_subject_and_permissions(api):
-    data = setup_demo_requests(api)
+    data = setup_requests(api)
     c, nid = data["coord"], data["hall_blankets"]
     fid = str(did("family.1"))
     current = c.get("/families/" + fid + "/aid-history").json()
@@ -114,7 +114,7 @@ def test_qualification_consent_and_availability(api):
 def test_two_assignments_one_lead(api):
     from .test_concurrency import run_parallel
 
-    ids = setup_demo_requests(api)
+    ids = setup_requests(api)
     iid = ids["hall"]
     a, b = api("coord"), api("coord")
     state = incident(a, iid)

@@ -1,5 +1,5 @@
-# Connected Relief: two core containers (app, db) plus an optional private inference profile.
-# Prepare secrets first:  python scripts/init_demo.py
+# Wabel: two core containers (app, db) plus an optional private inference profile.
+# Prepare secrets first:  python scripts/init_local.py
 # Start:                  docker compose up --build        → http://localhost:8000
 
 services:
@@ -9,9 +9,9 @@ services:
     environment:
       POSTGRES_USER: relief
       POSTGRES_DB: relief
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?run python scripts/init_demo.py first}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?run python scripts/init_local.py first}
     volumes:
-      - pgdata:/var/lib/postgresql/data
+      - wabeldata:/var/lib/postgresql/data
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U relief -d relief"]
       interval: 3s
@@ -49,4 +49,4 @@ services:
     # Inference port is intentionally not published.
 
 volumes:
-  pgdata:
+  wabeldata:

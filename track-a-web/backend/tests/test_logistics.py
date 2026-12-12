@@ -2,8 +2,8 @@ from uuid import uuid4
 from sqlalchemy import select
 from app.db import transaction
 from app.models import Lot, FieldCustody, Delivery
-from app.seed import did
-from .helpers import accept_task, assign, setup_demo_requests
+from .fixtures import did
+from .helpers import accept_task, assign, setup_requests
 
 
 def post(client, path, data, key=None):
@@ -50,7 +50,7 @@ def test_two_party_transfer_and_duplicate_receipt(api):
 
 
 def test_custody_and_quarantine(api):
-    ids = setup_demo_requests(api)
+    ids = setup_requests(api)
     c = ids["coord"]
     lot = str(did("lot.atlas.blanket"))
     c.post("/stock/movements", json={"kind": "receipt", "lot_id": lot, "quantity": 4})
@@ -104,7 +104,7 @@ def test_custody_and_quarantine(api):
 def test_delivery_correction_returns_to_custody_exactly_once(api):
     from .helpers import incident, deliver
 
-    values = setup_demo_requests(api)
+    values = setup_requests(api)
     coord, iid, nid = values["coord"], values["hall"], values["hall_blankets"]
     result = coord.post(
         "/stock/movements",
@@ -174,7 +174,7 @@ def test_ten_litres_and_competing_reservations(api):
     from .helpers import deliver, incident
     from .test_concurrency import run_parallel
 
-    data = setup_demo_requests(api)
+    data = setup_requests(api)
     coord, iid = data["coord"], data["hall"]
     item = coord.post(
         "/items", json={"code": "water_litre", "name": "Water in litres", "category": "water", "unit": "L"}

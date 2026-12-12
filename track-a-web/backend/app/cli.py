@@ -1,12 +1,4 @@
-"""Demo helpers (CLI only; never exposed over HTTP).
-
-  python -m app.demo_cli mesh-fixture --gateway gw-A [--fixture mesh_school_water.json] [--age-minutes 20]
-  python -m app.demo_cli accounts
-  python -m app.demo_cli export-openapi [path]
-
-`mesh-fixture` feeds a synthetic, already-verified gateway event into the same application
-service the real gateway route uses. It does not prove radio delivery or signature checks.
-"""
+"""Export OpenAPI or supply a gateway event to the isolated browser suite."""
 from __future__ import annotations
 
 import argparse
@@ -33,20 +25,25 @@ def load_fixture(name: str) -> dict:
 
 
 def main() -> None:
-    ap = argparse.ArgumentParser(prog="app.demo_cli")
+    ap = argparse.ArgumentParser(prog="app.cli")
     sub = ap.add_subparsers(dest="cmd", required=True)
     m = sub.add_parser("mesh-fixture")
     m.add_argument("--gateway", default="gw-A")
     m.add_argument("--fixture", default="mesh_school_water.json")
     m.add_argument("--age-minutes", type=int, default=20,
                    help="set the event's creation time this many minutes ago (first ingestion wins)")
-    sub.add_parser("accounts")
     o = sub.add_parser("export-openapi")
     o.add_argument("path", nargs="?", default="-")
     args = ap.parse_args()
 
     if args.cmd == "mesh-fixture":
+        from .config import get_settings
         from .services.mesh import ingest_verified_event
+        from sqlalchemy.engine import make_url
+
+        settings = get_settings()
+        if settings.app_mode != "browser-test" or not make_url(settings.database_url).database.endswith("_test"):
+            raise SystemExit("Gateway fixtures are restricted to disposable browser tests.")
 
         data = load_fixture(args.fixture)
         data["created_at"] = (utcnow() - timedelta(minutes=args.age_minutes)).isoformat()
@@ -54,12 +51,6 @@ def main() -> None:
         with transaction() as db:
             result = ingest_verified_event(db, event)
         print(json.dumps({"gateway": args.gateway, **result}, ensure_ascii=False, indent=2))
-    elif args.cmd == "accounts":
-        from .seed import demo_accounts
-
-        for a in demo_accounts():
-            print(f"{a['login']:<12} {a['role']}")
-        print("Password: the DEMO_PASSWORD value in your local .env")
     elif args.cmd == "export-openapi":
         from .main import app
 

@@ -159,7 +159,6 @@ class RequestScreenTest {
         ui.onNodeWithText("Language").assertIsDisplayed()
         ui.onNodeWithText("Aid request lifetime").assertIsDisplayed()
         ui.onNodeWithText("Gateway / Backend address").performScrollTo().assertIsDisplayed()
-        assertTrue(ui.onAllNodesWithText("Field responder").fetchSemanticsNodes().isEmpty())
 
         if (BuildConfig.GATEWAY_ORIGIN.isEmpty()) {
             ui.onNodeWithText("HTTPS address").performScrollTo().performTextInput("https://relief.example.org:8443/")
@@ -184,14 +183,11 @@ class RequestScreenTest {
 
     @Test
     @Config(qualifiers = "en")
-    fun networkDemoExcludedFromBottomNavAndOpensFromDemoChip() {
-        assertTrue(ui.onAllNodesWithText("Network").fetchSemanticsNodes().isEmpty())
-        ui.onNodeWithText("Training demo").performClick()
-        ui.onNodeWithText("DEMO ONLY").assertIsDisplayed()
-        ui.onNodeWithText("Mesh network demo").assertIsDisplayed()
-        ui.onNodeWithText("Multi-hop propagation pathway").performScrollTo().assertIsDisplayed()
-        ui.onNodeWithText("Next hop").performScrollTo().performClick()
-        ui.onNodeWithText("Back").performClick()
-        ui.onNodeWithText("Send an SOS").assertIsDisplayed()
+    fun responderSetupIsInSettingsAndInboxRequiresCredential() {
+        assertTrue(ui.onAllNodesWithText("Import credential").fetchSemanticsNodes().isEmpty())
+        ui.onNodeWithText("Settings").performClick()
+        ui.onNodeWithText("Field responder").performScrollTo().assertIsDisplayed()
+        ui.onNodeWithText("Import credential").performScrollTo().assertIsDisplayed()
+        assertTrue(ui.onAllNodesWithText("Open responder inbox").fetchSemanticsNodes().isEmpty())
     }
 }

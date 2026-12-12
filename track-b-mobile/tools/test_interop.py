@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Exercise Kotlin -> Python gateway -> Kotlin using the ordinary protocol and fresh demo keys."""
+"""Exercise Kotlin -> Python gateway -> Kotlin using the ordinary protocol and fresh test keys."""
 
 import datetime
 import ipaddress

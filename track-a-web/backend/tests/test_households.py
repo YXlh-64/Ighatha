@@ -1,4 +1,4 @@
-from app.seed import did
+from .fixtures import did
 
 
 def test_qr_rotation_scope_and_merge(api):
@@ -22,7 +22,7 @@ def test_qr_rotation_scope_and_merge(api):
         json={
             "expected_version": new["version"],
             "destination": str(did("org.atlas")),
-            "reason": "Shared demo response",
+            "reason": "Shared household response",
         },
     )
     assert share.status_code == 200

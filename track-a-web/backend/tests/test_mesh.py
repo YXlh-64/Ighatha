@@ -15,7 +15,7 @@ from app.adapters.mesh_codec import event_from_fixture, set_codec
 from app.db import transaction
 from app.errors import AppError
 from app.models import Incident, Outbox
-from app.seed import did
+from .fixtures import did
 from app.services.mesh import retry_pending_signing
 from sqlalchemy import func, select
 
@@ -159,7 +159,7 @@ def test_mesh_routes_with_codec_return_same_receipt_on_retry(api):
     a, b = r1.json(), r2.json()
     assert a["result"] == "created" and b["result"] == "duplicate"
     assert a["receipt_status"] == "signed" and a["receipt_event_bytes"] == b["receipt_event_bytes"]
-    assert base64.b64decode(a["receipt_event_bytes"]).startswith(b"receipt:evt-demo-school-0001")
+    assert base64.b64decode(a["receipt_event_bytes"]).startswith(b"receipt:evt-school-0001")
     assert {"result", "event_id", "event_digest", "receipt_event_bytes"} <= set(a)
     tampered = anon.c.post("/api/v1/mesh/events", content=json.dumps({"tampered": True}).encode())
     assert tampered.status_code == 400
@@ -171,7 +171,7 @@ def test_mesh_routes_with_codec_return_same_receipt_on_retry(api):
     triage(coord, a["incident_id"])
     with transaction() as db:
         retry_pending_signing(db, FakeCodec())
-    key = {"owner_fingerprint": "fp-demo-owner-7f3a", "request_id": "req-0001"}
+    key = {"owner_fingerprint": "fp-owner-7f3a", "request_id": "req-0001"}
     page = anon.post("/mesh/updates", json={"incident_keys": [key]}).json()
     kinds = [i["kind"] for i in page["items"]]
     assert "receipt" in kinds and "status" in kinds
@@ -181,7 +181,7 @@ def test_mesh_routes_with_codec_return_same_receipt_on_retry(api):
     too_many = [{"owner_fingerprint": f"o{i}", "request_id": "r"} for i in range(33)]
     assert anon.post("/mesh/updates", json={"incident_keys": too_many}).status_code == 422
     # Alias route for mesh clients
-    assert coord.get("/incidents/fp-demo-owner-7f3a/req-0001").json()["id"] == a["incident_id"]
+    assert coord.get("/incidents/fp-owner-7f3a/req-0001").json()["id"] == a["incident_id"]
 
 
 def test_signer_unavailable_keeps_pending_work_for_safe_retry():

@@ -27,7 +27,7 @@ def test_android_room_multihop_with_restart(api, app, tmp_path, monkeypatch):
     group = tmp_path / "group"
     subprocess.run([sys.executable, track / "tools/provision.py", "--out", group], check=True)
     sys.path.insert(0, str(repo / "track-a-web/scripts"))
-    from demo_tls import certificates
+    from local_tls import certificates
 
     cert, key = certificates(tmp_path / "tls", "127.0.0.1")
     monkeypatch.setenv("RELIEF_MESH_GROUP", str(group))

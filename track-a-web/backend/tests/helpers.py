@@ -8,7 +8,7 @@ from datetime import timedelta
 from app.adapters.mesh_codec import event_from_fixture
 from app.db import transaction
 from app.models import utcnow
-from app.seed import did
+from .fixtures import did
 from app.services.mesh import ingest_verified_event
 
 FIXTURES = os.environ.get("PROTOCOL_DIR") or next(
@@ -86,7 +86,7 @@ def deliver(vol_api, task: dict, reservation_id: str, quantity: int, key: str | 
 
 
 def plan_preview(api, item_code: str, **extra) -> dict:
-    from app.seed import ITEMS
+    from .fixtures import ITEMS
 
     unit = next(i[4] for i in ITEMS if i[0] == item_code)
     r = api.post("/plans/preview", json={"item_id": str(did(f"item.{item_code}")), "unit": unit, **extra})
@@ -94,8 +94,8 @@ def plan_preview(api, item_code: str, **extra) -> dict:
     return r.json()
 
 
-def setup_demo_requests(api_factory) -> dict:
-    """README §9 demo up to (not including) planning. Returns ids."""
+def setup_requests(api_factory) -> dict:
+    """Prepare the requests for the planning workflow and return their IDs."""
     first = ingest("mesh_school_water.json", gateway="gw-A", age_minutes=20)
     second = ingest("mesh_school_water.json", gateway="gw-B", age_minutes=20)
     assert first["incident_id"] == second["incident_id"]

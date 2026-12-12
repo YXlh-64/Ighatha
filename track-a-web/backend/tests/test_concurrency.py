@@ -7,10 +7,10 @@ import uuid
 
 from app.db import transaction
 from app.models import Lot, Reservation, StockMovement, Volunteer
-from app.seed import did
+from .fixtures import did
 from sqlalchemy import func, select
 
-from .helpers import accept_task, add_need, assign, deliver, incident, plan_preview, setup_demo_requests, triage
+from .helpers import accept_task, add_need, assign, deliver, incident, plan_preview, setup_requests, triage
 
 
 def run_parallel(*fns):
@@ -35,7 +35,7 @@ def lot(name: str) -> Lot:
 
 
 def test_two_coordinators_cannot_reserve_the_last_kit_twice(api):
-    ids = setup_demo_requests(api)
+    ids = setup_requests(api)
     a, b = api("coord"), api("coord")
     body = lambda need: {"kind": "reserve", "need_id": need, "lot_id": str(did("lot.atlas.kit")), "quantity": 1}
     r1, r2 = run_parallel(lambda: a.post("/stock/movements", json=body(ids["school_kit"])),
@@ -47,7 +47,7 @@ def test_two_coordinators_cannot_reserve_the_last_kit_twice(api):
 
 
 def test_concurrent_plan_approvals_only_one_commits(api):
-    setup_demo_requests(api)
+    setup_requests(api)
     a, b = api("coord"), api("coord")
     p1, p2 = plan_preview(a, "water_kit"), plan_preview(b, "water_kit")
     r1, r2 = run_parallel(
@@ -62,7 +62,7 @@ def test_concurrent_plan_approvals_only_one_commits(api):
 
 
 def test_stale_multi_line_plan_commits_nothing(api):
-    ids = setup_demo_requests(api)
+    ids = setup_requests(api)
     coord = ids["coord"]
     plan = plan_preview(coord, "water_kit")
     assert len(plan["proposed"]["lines"]) == 2
@@ -81,7 +81,7 @@ def test_stale_multi_line_plan_commits_nothing(api):
 
 
 def _ready_hall_delivery(api):
-    ids = setup_demo_requests(api)
+    ids = setup_requests(api)
     coord = ids["coord"]
     r = coord.post("/stock/movements", json={"kind": "reserve", "need_id": ids["hall_blankets"],
                                              "lot_id": str(did("lot.atlas.blanket")), "quantity": 6})
@@ -123,7 +123,7 @@ def test_concurrent_duplicate_delivery_requests_apply_once(api):
 
 
 def test_volunteer_capacity_is_checked_under_lock(api):
-    ids = setup_demo_requests(api)
+    ids = setup_requests(api)
     coord = ids["coord"]
     with transaction() as db:
         db.get(Volunteer, did("volunteer.vol.atlas")).capacity = 1

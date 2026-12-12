@@ -1,5 +1,5 @@
 """Test harness: a disposable PostgreSQL database (relief_test), migrated with Alembic, reseeded
-with the deterministic demo data before every test. Routine tests never call a model."""
+with the deterministic fixtures before every test. Routine tests never call a model."""
 from __future__ import annotations
 
 import os
@@ -18,11 +18,11 @@ if not (make_url(TEST_URL).database or "").endswith("_test"):
 
 os.environ.update({
     "DATABASE_URL": TEST_URL,
-    "APP_MODE": "demo",
+    "APP_MODE": "test",
     "LLM_MODE": "off",
     "AIGRID_API_KEY": "",
     "RATE_LIMIT_ENABLED": "false",
-    "DEMO_PASSWORD": "test-password-123",
+    "BROWSER_TEST_PASSWORD": "test-password-123",
     "SESSION_SECRET": "test-secret",
 })
 
@@ -32,7 +32,7 @@ reset_settings()
 
 from app import db as dbmod  # noqa: E402
 from app.models import Base  # noqa: E402
-from app.seed import did, seed_demo  # noqa: E402
+from .fixtures import did, seed_fixtures  # noqa: E402
 
 PASSWORD = "test-password-123"
 
@@ -60,7 +60,7 @@ def database():
 
 
 @pytest.fixture(autouse=True)
-def clean_db(database):
+def clean_db(database, request):
     from app.adapters.mesh_codec import set_codec
     from app.security import rate_limiter
 
@@ -68,8 +68,9 @@ def clean_db(database):
     tables = ", ".join(f'"{t.name}"' for t in Base.metadata.sorted_tables)
     with engine.begin() as conn:
         conn.execute(text(f"truncate {tables} restart identity cascade"))
-    with dbmod.transaction() as s:
-        seed_demo(s, PASSWORD)
+    if "local_workspace" not in request.fixturenames:
+        with dbmod.transaction() as s:
+            seed_fixtures(s, PASSWORD)
     set_codec(None)
     rate_limiter.reset()
     yield

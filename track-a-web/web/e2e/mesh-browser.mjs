@@ -23,7 +23,7 @@ try {
   await page.evaluate(() => localStorage.setItem('lang','en'))
   await page.reload()
   await page.getByLabel('Login', {exact:true}).fill('coord')
-  await page.getByLabel('Password', {exact:true}).fill(process.env.DEMO_PASSWORD)
+  await page.getByLabel('Password', {exact:true}).fill(process.env.BROWSER_TEST_PASSWORD)
   await page.getByRole('button',{name:'Sign in',exact:true}).press('Enter')
   await page.getByRole('button',{name:'Sign out'}).waitFor()
   await page.goto(origin+'/#/inbox')

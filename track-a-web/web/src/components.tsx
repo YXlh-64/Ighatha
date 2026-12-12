@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useMemo, useSyncExternalStore, useRef, useState, type ReactNode } from 'react'
 import { ApiError } from './api'
 import { useI18n } from './i18n'
 import type { Severity } from './types'
@@ -149,19 +149,18 @@ export function useLoad<T>(load: (signal: AbortSignal) => Promise<T>, deps: unkn
   return { data, error, loading, reload, updatedAt, setData }
 }
 
+function subscribeToHash(onChange: () => void) {
+  window.addEventListener('hashchange', onChange)
+  return () => window.removeEventListener('hashchange', onChange)
+}
+
+// An auth change may render before the browser delivers its hashchange event.
 export function useHashRoute(): [string, URLSearchParams] {
-  const parse = () => {
-    const raw = window.location.hash.replace(/^#/, '') || '/'
-    const [path, qs] = raw.split('?')
-    return [path, new URLSearchParams(qs ?? '')] as [string, URLSearchParams]
-  }
-  const [route, setRoute] = useState(parse)
-  useEffect(() => {
-    const on = () => setRoute(parse())
-    window.addEventListener('hashchange', on)
-    return () => window.removeEventListener('hashchange', on)
-  }, [])
-  return route
+  const hash = useSyncExternalStore(subscribeToHash, () => window.location.hash)
+  return useMemo(() => {
+    const [path, query] = (hash.slice(1) || '/').split('?')
+    return [path, new URLSearchParams(query)]
+  }, [hash])
 }
 
 export function navigate(path: string, params?: Record<string, string | undefined>) {

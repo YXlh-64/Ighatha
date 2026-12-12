@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
 import { api, newId } from '../api'
 import { Empty, ErrorBox, Field, Id, Loading, useLoad } from '../components'
 import { useI18n } from '../i18n'
@@ -7,7 +7,7 @@ import type { Area, Item, Me, Org } from '../types'
 interface Row {id:string;org_id:string; opaque_ref:string; household_size:number|null}
 interface History {assessments?:{reference:string;recorded_at:string;observation:string;accessibility:string|null;estimated_people:number|null}[];contact?:string;support?:string;remaining:{item:string;unit:string;quantity:number}[];members:{id:string;label:string;support:string}[];id:string;can_edit:boolean;verified_at:string|null;reference:string;version:number;delivered:{item:string;unit:string;quantity:number}[]}
 
-export default function Households({me,params}:{me:Me;params:URLSearchParams}) {
+export default function Households({me}:{me:Me}) {
   const {t,fmtNum,fmtTime,lang}=useI18n()
   const [query,setQuery]=useState(''), [fid,setFid]=useState(''), [token,setToken]=useState('')
   const scopes = [...new Set([...me.coordinator_orgs,...me.field_orgs])]
@@ -25,10 +25,6 @@ export default function Households({me,params}:{me:Me;params:URLSearchParams}) {
     const form=document.querySelector<HTMLDetailsElement>('#assessment')
     if(form){form.open=true;form.scrollIntoView({block:'start'})}
   }
-  useEffect(()=>{
-    if(params.has('new')) document.getElementById('new-household')?.scrollIntoView()
-    if(params.has('assessment')) assessment()
-  },[params])
   function select(id:string) {
     const row=list.data?.find(r=>r.id===id)
     if(row && scopes.includes(row.org_id))setOrg(row.org_id)

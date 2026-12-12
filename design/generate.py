@@ -52,8 +52,26 @@ kotlin.extend(
     ]
 )
 kotlin += [f"val {names[k]} = Color(0xff{v[1:]})" for k, v in tokens["color"].items()]
+for family, shades in tokens["palette"].items():
+    for key, value in shades.items():
+        styles.append(f"  --{family}-{key}: {value};")
+        suffix = "".join(part.capitalize() for part in key.split("-"))
+        kotlin.append(f"val {family.capitalize()}{suffix} = Color(0xff{value[1:]})")
+for key, alias in tokens["aliases"].items():
+    value = alias if alias.startswith("#") else f"var(--{alias})"
+    styles.append(f"  --{key}: {value};")
+for key, font in tokens["fonts"].items():
+    suffix = "" if key == "quran" else " Variable"
+    styles.append(f"  --font-{key}: '{font}{suffix}';")
+for key, sizes in tokens["sizes"].items():
+    styles.append(f"  --{key}: {sizes[0] / 16}rem;")
+mobile = ["@media (max-width: 640px) {", "  :root {"]
+for key, sizes in tokens["sizes"].items():
+    if sizes[0] != sizes[1]:
+        mobile.append(f"    --{key}: {sizes[1] / 16}rem;")
+mobile.extend(["  }", "}"])
 files = {
-    "track-a-web/web/src/tokens.css": ":root {\n" + "\n".join(styles) + "\n}\n",
+    "track-a-web/web/src/tokens.css": ":root {\n" + "\n".join(styles) + "\n}\n" + "\n".join(mobile) + "\n",
     "track-b-mobile/mobile/app/src/main/java/dz/connectedrelief/app/Tokens.kt": "\n".join(kotlin) + "\n",
 }
 for name, content in files.items():

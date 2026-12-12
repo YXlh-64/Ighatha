@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Create an isolated demo group. Only public/ is packaged in the application."""
+"""Create an isolated device group. Only public/ is packaged in the application."""
 
 import argparse
 import os

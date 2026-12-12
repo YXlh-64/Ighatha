@@ -1,4 +1,4 @@
-"""Issue a short-lived LAN server certificate for a local demo. Only ca.crt goes to phones."""
+"""Issue a short-lived LAN server certificate for Wabel. Only ca.crt goes to phones."""
 
 import datetime as dt
 import ipaddress
@@ -51,7 +51,7 @@ def certificates(directory: Path, host: str):
     ca = serialization.load_pem_private_key(key_file.read_bytes(), None)
     cert = x509.load_pem_x509_certificate(ca_file.read_bytes())
     if cert.not_valid_after_utc <= now or cert.public_key() != ca.public_key():
-        raise ValueError("Demo CA expired or mismatched. Provision a new demo CA and update phone trust.")
+        raise ValueError("Local CA expired or mismatched. Provision a new local CA and update phone trust.")
     server_key = ec.generate_private_key(ec.SECP256R1())
     leaf = (
         builder(x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, host)]), cert.subject, server_key, 7)

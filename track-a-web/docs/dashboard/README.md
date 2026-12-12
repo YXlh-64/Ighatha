@@ -193,7 +193,7 @@ Enforce organization, role and object permissions on the server. Grant cross-ass
 Provide this **server-only** template as `.env.example`. The demo launcher generates database and session secrets separately. With the default demo settings, the only external credential the developer supplies is `AIGRID_API_KEY` in the repository's local `.env`. Exclude that file from Git and image build contexts. Pass the key exclusively to the running `app` backend, never through a `VITE_` variable.
 
 ```dotenv
-APP_MODE=demo
+APP_MODE=provider-check
 LLM_MODE=auto
 AIGRID_API_KEY=
 AIGRID_BASE_URL=https://app.ai-grid.io/v1
@@ -203,7 +203,7 @@ LOCAL_LLM_MODEL=relief-local
 LLM_TIMEOUT_SECONDS=10
 ```
 
-- `auto` enables AI Grid for an explicit preview only when `APP_MODE=demo` and a key exists. Otherwise use manual entry. `off` forces manual entry. `aigrid` is an explicit synthetic-test mode requiring demo settings. `local` uses the configured private server exclusively. No provider failover or hidden external calls.
+- `auto` enables AI Grid for an explicit preview only when `APP_MODE=provider-check` and a key exists. Otherwise use manual entry. `off` forces manual entry. `aigrid` is an explicit synthetic-test mode requiring a separate provider check. `local` uses the configured private server exclusively. No provider failover or hidden external calls.
 - Read the base URL and exact case-sensitive deployed model ID from the AI Grid instance's **How to use** panel if they differ from the public defaults. Keep all credentials out of prompts, Git, images, browser bundles, logs, screenshots and chat. The backend reads them at runtime. Never ask the developer to paste a key into Claude Code.
 - Implement `interpret(text) -> PreviewResult` with a shared schema validator. In AI Grid mode send `POST {AIGRID_BASE_URL}/chat/completions` with bearer authentication and JSON fields `model`, `messages` and `stream=false`. Use a system instruction and a separate user message containing only the synthetic request text. Read `choices[0].message.content`. The OpenAI-compatible format is an HTTP convention. No additional account is needed.
 - Pin the destination to trusted server configuration, disable redirects and set a hard end-to-end deadline. Never propagate the AI Grid authorization header to a local host. Inference failure, missing credentials, quota errors, invalid JSON or timeout must leave the original text editable with **Send as written** available. Expose a safe error category to the developer. Avoid automatic paid retries.
@@ -341,11 +341,11 @@ Use pytest against a disposable PostgreSQL database, a deterministic fake model 
 These commands are a contract for the implementation. Create and test them, or document exact equivalent commands if the repository already has a launcher.
 
 ```sh
-python scripts/init_demo.py
+python scripts/init_local.py
 docker compose up --build
 ```
 
-`init_demo.py` must be idempotent, preserve existing settings, generate missing local secrets, and explain where to add the optional API key. Start PostgreSQL, run migrations once, seed synthetic records once, and serve the built UI and API at `http://localhost:8000`. Adding a key requires recreating the app container with its updated environment. Startup must never depend on provider availability.
+`init_local.py` must be idempotent, preserve existing settings, generate missing local secrets, and explain where to add the optional API key. Start PostgreSQL, run migrations once, seed synthetic records once, and serve the built UI and API at `http://localhost:8000`. Adding a key requires recreating the app container with its updated environment. Startup must never depend on provider availability.
 
 ```sh
 docker compose up -d --force-recreate app

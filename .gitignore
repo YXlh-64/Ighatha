@@ -1,6 +1,7 @@
 .env
 .env.*
 !.env.example
+Wabel-credentials.md
 __pycache__/
 *.pyc
 .pytest_cache/
@@ -29,3 +30,4 @@ track-b-mobile/mobile/.demo/
 *.jks
 .ruff_cache/
 track-a-web/.local-demo/
+track-a-web/.local-wabel/

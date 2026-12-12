@@ -7,13 +7,13 @@ from datetime import timedelta
 
 from app.db import transaction
 from app.models import Lot, Volunteer, utcnow
-from app.seed import did
+from .fixtures import did
 
-from .helpers import accept_task, assign, deliver, incident, plan_preview, setup_demo_requests
+from .helpers import accept_task, assign, deliver, incident, plan_preview, setup_requests
 
 
 def test_volunteer_sees_only_assigned_cases(api):
-    ids = setup_demo_requests(api)
+    ids = setup_requests(api)
     coord = ids["coord"]
     assert assign(coord, ids["hall"], "vol.atlas").status_code == 200
     atlas, amel = api("vol.atlas"), api("vol.amel")
@@ -31,7 +31,7 @@ def test_volunteer_sees_only_assigned_cases(api):
 
 
 def test_unverified_unavailable_and_out_of_area_responders_are_excluded(api):
-    ids = setup_demo_requests(api)
+    ids = setup_requests(api)
     coord = ids["coord"]
     vols = {v["name"]: v for v in coord.get("/volunteers", params={"incident_id": ids["hall"]}).json()}
     assert vols["Yacine (Atlas volunteer)"]["eligible"] is True
@@ -50,7 +50,7 @@ def test_unverified_unavailable_and_out_of_area_responders_are_excluded(api):
 
 
 def test_coordinator_without_grant_cannot_see_inventory_or_cases(api):
-    ids = setup_demo_requests(api)
+    ids = setup_requests(api)
     atlas_coord = api("coord.atlas")
     whs = [w["name"] for w in atlas_coord.get("/warehouses").json()]
     assert whs == ["Atlas depot"]  # Amel stock is not visible
@@ -72,7 +72,7 @@ def test_coordinator_without_grant_cannot_see_inventory_or_cases(api):
 
 
 def test_expired_lots_are_excluded_from_planning_and_delivery(api):
-    ids = setup_demo_requests(api)
+    ids = setup_requests(api)
     coord = ids["coord"]
     with transaction() as db:
         db.get(Lot, did("lot.amel.kit")).expires_at = utcnow() - timedelta(days=1)
@@ -101,7 +101,7 @@ def test_expired_lots_are_excluded_from_planning_and_delivery(api):
 
 
 def test_admin_has_no_narrative_access_and_audit_is_sanitized(api):
-    ids = setup_demo_requests(api)
+    ids = setup_requests(api)
     admin = api("admin")
     assert admin.get(f"/incidents/{ids['hall']}").status_code == 404
     assert admin.get("/incidents").status_code == 403
@@ -116,7 +116,7 @@ def test_admin_has_no_narrative_access_and_audit_is_sanitized(api):
 
 
 def test_csrf_is_required_for_authenticated_changes(api):
-    ids = setup_demo_requests(api)
+    ids = setup_requests(api)
     coord = api("coord")
     inc = incident(coord, ids["hall"])
     r = coord.c.post(f"/api/v1/incidents/{ids['hall']}/triage",

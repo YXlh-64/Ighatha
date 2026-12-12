@@ -385,7 +385,10 @@ export default function Operations({ org, me }: { org: string; me: Me }) {
                         <bdi>{p.landmark || areaName(areas.data?.find((a) => a.id === p.area_id))}</bdi>
                       </span>
                       <small>
-                        {t('state.' + p.state)} · {t(p.assigned ? 'inbox.assigned' : 'inbox.unassigned')}
+                        {t('state.' + p.state)}
+                        {!p.assigned &&
+                          !['RESOLVED', 'CANCELLED'].includes(p.state) &&
+                          ' · ' + t('inbox.unassigned')}
                       </small>
                     </button>
                   ))}

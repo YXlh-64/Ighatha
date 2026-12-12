@@ -1,7 +1,7 @@
 from sqlalchemy import select
 from app.db import transaction
 from app.models import Membership
-from app.seed import did
+from .fixtures import did
 
 
 def test_scoped_roster_and_suspension(api):

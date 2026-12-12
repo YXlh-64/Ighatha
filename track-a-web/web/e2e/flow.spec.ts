@@ -2,10 +2,10 @@ import { expect, test } from '@playwright/test'
 import { login, logout, trackOrigins } from './env'
 
 // Primary flow (README §9) with the model switched off. Preconditions from scripts/e2e.sh:
-// a fresh demo stack and the school gateway event ingested twice (gw-A, gw-B).
+// a disposable stack and the school gateway event ingested twice (gw-A, gw-B).
 test.describe.configure({ mode: 'serial' })
 
-test('demo: duplicate gateway event, mixed-language request, manual reservation, partial delivery', async ({ page, baseURL }) => {
+test('duplicate gateway event, mixed-language request, manual reservation, partial delivery', async ({ page, baseURL }) => {
   const offOrigin = trackOrigins(page, baseURL!)
 
   // ---- Public request page: Arabic RTL by default -------------------------------------------

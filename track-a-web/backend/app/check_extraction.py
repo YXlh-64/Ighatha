@@ -94,7 +94,7 @@ def main() -> int:
         return 2
     if isinstance(ep, str):
         print(json.dumps({"provider": None, "status": "not_run", "reason": ep,
-                          "hint": "Set AIGRID_API_KEY in .env (LLM_MODE=auto/aigrid, APP_MODE=demo) "
+                          "hint": "Set AIGRID_API_KEY in .env (LLM_MODE=auto/aigrid, APP_MODE=provider-check) "
                                   "or LLM_MODE=local, then recreate the app container."}, indent=2))
         return 3
     rows = [score(c, interpret(c["text"])) for c in CASES]

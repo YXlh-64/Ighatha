@@ -1,8 +1,8 @@
 """Optional request interpretation: `interpret(text) -> PreviewResult`.
 
 Modes (LLM_MODE): off | auto | aigrid | local. No provider failover and no hidden calls.
-- auto:   AI Grid only when APP_MODE=demo and AIGRID_API_KEY is set; otherwise manual entry.
-- aigrid: explicit synthetic-test mode; requires APP_MODE=demo and a key.
+- auto:   AI Grid only when APP_MODE=provider-check and AIGRID_API_KEY is set; otherwise manual entry.
+- aigrid: explicit synthetic-test mode; requires APP_MODE=provider-check and a key.
 - local:  the configured private OpenAI-compatible server (llama.cpp); never sends AI Grid auth.
 Every failure (missing key, quota, timeout, invalid JSON) returns status="manual" with a safe
 category, leaving the original text editable and "Send as written" available. Zero DB writes.
@@ -78,7 +78,7 @@ class Extraction(_Strict):
 
 
 ManualReason = Literal[
-    "disabled", "not_demo", "no_credentials", "timeout", "unreachable", "auth_error", "quota",
+    "disabled", "provider_disabled", "no_credentials", "timeout", "unreachable", "auth_error", "quota",
     "provider_error", "invalid_output", "empty_text",
 ]
 
@@ -118,8 +118,8 @@ def resolve_endpoint(s: Settings) -> Endpoint | str:
     if mode == "off":
         return "disabled"
     if mode in ("auto", "aigrid"):
-        if s.app_mode != "demo":
-            return "not_demo" if mode == "aigrid" else "disabled"
+        if s.app_mode != "provider-check":
+            return "provider_disabled" if mode == "aigrid" else "disabled"
         if not s.aigrid_api_key:
             return "no_credentials"
         base = s.aigrid_base_url.rstrip("/")

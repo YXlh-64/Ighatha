@@ -1,4 +1,4 @@
-"""Container start-up: wait for PostgreSQL, run migrations once, seed demo data once.
+"""Container start-up: wait for PostgreSQL, run migrations once, initialize empty local installations.
 
 Serialised with a PostgreSQL advisory lock so several app replicas cannot race. Never contacts
 an inference provider: start-up does not depend on provider availability.
@@ -64,14 +64,18 @@ def main() -> None:
     if s.migrate_on_start:
         migrate(s.migration_url)
         log.info("migrations applied")
-    if s.app_mode == "demo":
+    if s.app_mode in ("local", "browser-test"):
         from .db import transaction
-        from .seed import seed_demo
+        from .local_data import seed_local
 
         with transaction() as db:
             db.execute(text("select pg_advisory_xact_lock(:k)"), {"k": LOCK_ID + 1})
-            created = seed_demo(db)
-        log.info("demo seed %s", "created" if created else "already present")
+            if s.app_mode == "browser-test":
+                from tests.fixtures import seed_fixtures
+
+                seed_fixtures(db, os.environ["BROWSER_TEST_PASSWORD"])
+            else:
+                seed_local(db)
 
 
 if __name__ == "__main__":

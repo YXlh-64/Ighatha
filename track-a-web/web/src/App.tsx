@@ -2,6 +2,7 @@ import { lazy, Suspense, useEffect, useState } from 'react'
 import { api, ApiError, setCsrf } from './api'
 import { Loading, Field, useLoad, ErrorBox, navigate, useHashRoute } from './components'
 import { useI18n } from './i18n'
+import Sidebar from './Sidebar'
 import Notifications from './pages/Notifications'
 import Contributions, { AssociationApplication } from './pages/Contributions'
 import Households from './pages/Households'
@@ -51,7 +52,7 @@ function PendingMembership({ onApproved }: { onApproved: (m: Me) => void }) {
   )
 }
 
-import { Bell, Building2, LogOut, Menu, X } from 'lucide-react'
+import { Bell, Building2, ChevronsUpDown, LogOut, Menu } from 'lucide-react'
 import { Footer, Home, Language, Logo, PublicHeader } from './pages/Public'
 
 const Operations = lazy(() => import('./pages/Operations'))
@@ -165,14 +166,40 @@ function Workspace({
     sessionStorage.setItem('space', space)
     setChosen(space)
   }, [space])
-  useEffect(() => setMenu(false), [path])
+  useEffect(() => setMenu(false), [path, params])
+  useEffect(() => {
+    const desktop = window.matchMedia('(min-width: 1021px)')
+    const closeDrawer = () => {
+      if (desktop.matches) setMenu(false)
+    }
+    desktop.addEventListener('change', closeDrawer)
+    return () => desktop.removeEventListener('change', closeDrawer)
+  }, [])
 
   function changeSpace(next: Space) {
+    setMenu(false)
     setAssociation('')
     sessionStorage.removeItem('association')
     setChosen(next)
     navigate(spaces[next][0])
   }
+
+  const switcher = options.length > 1 && (
+    <label className="workspace-switch">
+      <span aria-hidden="true">
+        <small>{t('rail.switch')}</small>
+        <b>{t('space.' + space)}</b>
+      </span>
+      <ChevronsUpDown size={18} aria-hidden />
+      <select aria-label={t('space.label')} value={space} onChange={(e) => changeSpace(e.target.value as Space)}>
+        {options.map((key) => (
+          <option key={key} value={key}>
+            {t('space.' + key)}
+          </option>
+        ))}
+      </select>
+    </label>
+  )
 
   let page: JSX.Element
   if (path === '/request') page = <RequestHelp />
@@ -190,7 +217,7 @@ function Workspace({
   else if (path === '/resources') page = <Resources org={org} canManageStock={stockAccess} />
   else if (path === '/coverage') page = <Coverage me={scoped} />
   else if (path === '/teams') page = <Teams me={scoped} />
-  else if (path === '/families') page = <Households me={scoped} params={params} />
+  else if (path === '/families') page = <Households me={scoped} />
   else if (path === '/admin') page = <Admin userId={me.user_id} />
   else if (path === '/warehouse') page = <Warehouse me={scoped} org={org} />
   else if (path === '/transfers') page = <Transfers org={org} />
@@ -206,7 +233,7 @@ function Workspace({
   else
     page = (
       <Contributions
-        key={params.toString()}
+        key={path + params.get('site') + params.get('queue')}
         personal={personal}
         org={org}
         params={params}
@@ -219,44 +246,32 @@ function Workspace({
     <>
       <header className="staff-header">
         <Logo />
-        <div className="switchers">
+        {scopes.length > 1 ? (
           <select
-            aria-label={t('space.label')}
-            value={space}
-            onChange={(e) => changeSpace(e.target.value as Space)}
+            className="association-filter"
+            aria-label={t('space.org')}
+            value={org}
+            onChange={(e) => {
+              setAssociation(e.target.value)
+              sessionStorage.setItem('association', e.target.value)
+              if (incident || params.has('site')) navigate(home)
+            }}
           >
-            {options.map((k) => (
-              <option value={k} key={k}>
-                {t('space.' + k)}
+            <option value="">{t('space.all')}</option>
+            {scopes.map((id) => (
+              <option key={id} value={id}>
+                {orgName(id) ?? '…'}
               </option>
             ))}
           </select>
-          {scopes.length > 1 ? (
-            <select
-              aria-label={t('space.org')}
-              value={org}
-              onChange={(e) => {
-                setAssociation(e.target.value)
-                sessionStorage.setItem('association', e.target.value)
-                if (incident) navigate(home)
-              }}
-            >
-              <option value="">{t('space.all')}</option>
-              {scopes.map((id) => (
-                <option key={id} value={id}>
-                  {orgName(id) ?? '…'}
-                </option>
-              ))}
-            </select>
-          ) : (
-            org && (
-              <span className="row">
-                <Building2 size={16} />
-                <bdi>{orgName(org)}</bdi>
-              </span>
-            )
-          )}
-        </div>
+        ) : (
+          org && (
+            <span className="association-name">
+              <Building2 size={16} aria-hidden />
+              <bdi>{orgName(org)}</bdi>
+            </span>
+          )
+        )}
         <Language />
         <a href="#/notifications" aria-label={t('notice.title')} title={t('notice.title')}>
           <Bell size={20} />
@@ -272,27 +287,25 @@ function Workspace({
           aria-label={t('nav.menu')}
           onClick={() => setMenu(!menu)}
         >
-          {menu ? <X /> : <Menu />}
+          <Menu />
         </button>
       </header>
-      <nav className={'staff-nav ' + (menu ? 'expanded' : '')} aria-label={t('nav.menu')}>
-        {routes.map((to) => (
-          <a
-            key={to}
-            href={'#' + to}
-            onClick={() => setMenu(false)}
-            aria-current={path === to || (incident && to === '/inbox') ? 'page' : undefined}
-          >
-            {t(labels[to])}
-          </a>
-        ))}
-        <a href="#/request">{t('nav.request')}</a>
-      </nav>
-      <main id="main" tabIndex={-1} key={space + org}>
-        <ErrorBox error={orgs.error} onRetry={orgs.reload} />
-        {personal && me.volunteer_status === 'pending' && <PendingMembership onApproved={onUpdate} />}
-        {page}
-      </main>
+      <div className="workspace">
+        <Sidebar
+          space={space}
+          switcher={switcher}
+          path={path}
+          routes={routes}
+          params={params}
+          open={menu}
+          close={() => setMenu(false)}
+        />
+        <main id="main" tabIndex={-1} key={space + org}>
+          <ErrorBox error={orgs.error} onRetry={orgs.reload} />
+          {personal && me.volunteer_status === 'pending' && <PendingMembership onApproved={onUpdate} />}
+          {page}
+        </main>
+      </div>
     </>
   )
 }
@@ -304,9 +317,9 @@ export default function App() {
   const [error, setError] = useState<unknown>()
   const [offline, setOffline] = useState(!navigator.onLine)
   const [path, params] = useHashRoute()
-  const health = useLoad((signal) => api.get<{ mode: string }>('/health', undefined, signal), [])
   const home = ['/', '/give', '/how', '/about'].includes(path)
-  const association = path === '/association' || params.has('association')
+  const association =
+    path === '/association' || (['/login', '/register'].includes(path) && params.get('association') === '1')
   function update(m: Me) {
     setCsrf(m.csrf_token)
     setMe(m)
@@ -368,8 +381,8 @@ export default function App() {
     }
   }, [me])
   useEffect(() => {
-    if (!home) window.scrollTo(0, 0)
-  }, [path, home])
+    if (!home && !me) window.scrollTo(0, 0)
+  }, [path, home, me])
   useEffect(() => {
     document.title = t('app.name') + ' · ' + t(labels[path] ?? 'site.label')
   }, [path, t])
@@ -386,6 +399,7 @@ export default function App() {
       setCsrf('')
       setMe(null)
       sessionStorage.removeItem('space')
+      sessionStorage.removeItem('association')
       navigate('/')
     } catch (err) {
       setError(err)
@@ -399,7 +413,7 @@ export default function App() {
   else
     page = (
       <>
-        <PublicHeader path={path} />
+        <PublicHeader path={path} association={association} />
         <main id="main" tabIndex={-1} className={home ? 'public-home' : 'public-page pattern'}>
           {home ? (
             <Home path={path} />
@@ -410,13 +424,35 @@ export default function App() {
               <h1>{t('site.privacy')}</h1>
               <p>{t('site.private')}</p>
             </section>
-          ) : (
+          ) : path === '/association' ? (
+            <section className="card auth">
+              <Building2 size={32} />
+              <h1>{t('org.register')}</h1>
+              <p>{t('site.apply')}</p>
+              <div className="join-links">
+                <a className="btn" href="#/login?association=1">
+                  {t('nav.login')}
+                </a>
+                <a className="btn secondary" href="#/register?association=1">
+                  {t('con.register')}
+                </a>
+              </div>
+            </section>
+          ) : path === '/login' || path === '/register' ? (
             <Login
               key={path + params.toString()}
-              register={path === '/register' || path === '/association'}
+              register={path === '/register'}
               association={association}
               initialMode={params.get('mode')}
               onLogin={login}
+            />
+          ) : (
+            <Redirect
+              to={
+                Object.keys(labels).includes(path) || path.startsWith('/incidents/') || path === '/notifications'
+                  ? '/login'
+                  : '/'
+              }
             />
           )}
         </main>
@@ -435,7 +471,6 @@ export default function App() {
       >
         {t('nav.skip')}
       </a>
-      {health.data?.mode === 'demo' && <div className="demo-label">{t('app.demo')}</div>}
       {offline && (
         <div className="alert alert-warn" role="status">
           {t('space.connect')}

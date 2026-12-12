@@ -3,7 +3,7 @@ from sqlalchemy import func, select
 
 from app.db import transaction
 from app.models import DonationItem, Lot, StockMovement, Volunteer
-from app.seed import did
+from .fixtures import did
 
 
 def post(client, path, data, key=None):
@@ -309,9 +309,9 @@ def test_field_household_without_phone_partial_aid_and_shared_remaining(api):
 def test_verified_responder_can_also_donate_and_loses_mission_permission_on_revocation(
     api,
 ):
-    from .helpers import accept_task, assign, setup_demo_requests
+    from .helpers import accept_task, assign, setup_requests
 
-    ids = setup_demo_requests(api)
+    ids = setup_requests(api)
     coord, vol = ids["coord"], api("vol.atlas")
     oid = str(did("org.atlas"))
     vid = vol.me["volunteer_id"]
@@ -355,7 +355,7 @@ def test_verified_responder_can_also_donate_and_loses_mission_permission_on_revo
                 "item_id": str(did("item.dressing")),
                 "quantity": 4,
                 "condition": "new",
-                "batch": "Demo A",
+                "batch": "Lot A",
                 "expires_at": "2090-01-01T00:00:00Z",
             }
         ],
@@ -489,9 +489,9 @@ def test_scoped_notifications_thresholds_metrics_and_suspension(api):
 def test_reservation_request_requires_current_warehouse_delegation_and_leaves_no_duplicate_stock(
     api,
 ):
-    from .helpers import setup_demo_requests
+    from .helpers import setup_requests
 
-    ids = setup_demo_requests(api)
+    ids = setup_requests(api)
     coord, store = ids["coord"], api("store.atlas")
     nid, wid = ids["hall_blankets"], str(did("wh.atlas"))
     row = post(
@@ -520,9 +520,9 @@ def test_reservation_request_requires_current_warehouse_delegation_and_leaves_no
 
 
 def test_mission_proposal_progress_failure_and_source_initiated_transfer(api):
-    from .helpers import incident, setup_demo_requests
+    from .helpers import incident, setup_requests
 
-    ids = setup_demo_requests(api)
+    ids = setup_requests(api)
     coord, vol = ids["coord"], api("vol.atlas")
     iid = ids["hall"]
     proposal = coord.post(

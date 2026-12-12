@@ -1,13 +1,13 @@
 """The public site has aggregates only. Map records must follow coordinator grants."""
 from uuid import uuid4
 
-from app.seed import did
+from .fixtures import did
 
 
 def test_sos_location_priority_and_map_scope(api):
     public = api()
     before = public.get("/impact").json()
-    assert set(before) == {"associations", "missions", "donations", "demo"}
+    assert set(before) == {"associations", "missions", "donations"}
     report = {
         "submission_id": str(uuid4()), "type": "SOS", "severity": "critical",
         "text": "Training request", "location": {"lat": 36.75, "lon": 3.1, "accuracy_m": 125},

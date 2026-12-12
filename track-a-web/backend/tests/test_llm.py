@@ -36,7 +36,7 @@ GOOD = {
 
 def settings(**kw) -> Settings:
     base = Settings()
-    return replace(base, **{"app_mode": "demo", "llm_mode": "aigrid", "aigrid_api_key": "test-key",
+    return replace(base, **{"app_mode": "provider-check", "llm_mode": "aigrid", "aigrid_api_key": "test-key",
                             "aigrid_base_url": "https://aigrid.test/v1", "llm_timeout_seconds": 1.0, **kw})
 
 
@@ -112,7 +112,7 @@ def test_missing_credentials_or_off_makes_no_call():
     assert interpret(MIXED, transport=rec.transport(), settings=settings(aigrid_api_key="")).reason == "no_credentials"
     assert interpret(MIXED, transport=rec.transport(), settings=settings(llm_mode="off")).reason == "disabled"
     assert interpret(MIXED, transport=rec.transport(), settings=settings(llm_mode="auto", app_mode="production")).reason == "disabled"
-    assert interpret(MIXED, transport=rec.transport(), settings=settings(app_mode="production")).reason == "not_demo"
+    assert interpret(MIXED, transport=rec.transport(), settings=settings(app_mode="production")).reason == "provider_disabled"
     assert rec.requests == []
 
 

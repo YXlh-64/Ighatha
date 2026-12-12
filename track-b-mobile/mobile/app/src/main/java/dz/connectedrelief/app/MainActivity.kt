@@ -115,8 +115,8 @@ private fun App(repo: Repository, receiptKey: String?) {
         if (page == "form" && (edit || linked.isNotEmpty())) page = "detail"
         else if (page == "detail" && tab == "inbox") page = ""
         else if (tab == "inbox") {
-            tab = "home"
-            page = "demo"
+            tab = "settings"
+            page = ""
         } else if (page.isNotEmpty()) page = ""
         else tab = "home"
     }
@@ -163,20 +163,6 @@ private fun App(repo: Repository, receiptKey: String?) {
                     Spacer(Modifier.width(6.dp))
                     Text(t("Back", "رجوع"))
                 }
-            // Demo-only entry point for technical mesh demonstrations & presentations
-            Text(
-                t("Training demo", "نسخة تدريبية"),
-                Modifier.clip(RoundedCornerShape(20.dp))
-                    .background(if (page == "demo") Pine else Mint)
-                    .clickable {
-                        justSaved = false
-                        page = if (page == "demo") "" else "demo"
-                    }
-                    .padding(horizontal = 11.dp, vertical = 6.dp),
-                color = if (page == "demo") Color.White else Pine,
-                fontSize = 12.sp,
-                fontWeight = FontWeight.Medium,
-            )
         }
         HorizontalDivider(color = Line)
         key(tab, page, selected, formType) {
@@ -292,11 +278,6 @@ private fun App(repo: Repository, receiptKey: String?) {
                                     },
                                 )
                             page == "detail" -> note(t("Loading request…", "جارٍ تحميل الطلب…"))
-                            page == "demo" ->
-                                NetworkDemoScreen(repo) {
-                                    page = ""
-                                    tab = "inbox"
-                                }
                             tab == "home" -> {
                                 heading(t("Request assistance", "طلب المساعدة"))
                                 note(
@@ -321,12 +302,15 @@ private fun App(repo: Repository, receiptKey: String?) {
                                 else RequestItem(own.first(), ::detail)
                                 note(
                                     t(
-                                        "For practice with synthetic details. This demo does not contact emergency services.",
-                                        "للتدريب ببيانات تجريبية. لا يتصل هذا التطبيق بمصالح الطوارئ.",
+                                        "Wabel does not contact emergency services.",
+                                        "لا يتصل وابل بمصالح الطوارئ.",
                                     )
                                 )
                             }
-                            tab == "settings" -> SettingsScreen(repo)
+                            tab == "settings" -> SettingsScreen(repo) {
+                                page = ""
+                                tab = "inbox"
+                            }
                         }
                     }
             }

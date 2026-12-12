@@ -1,8 +1,8 @@
 {
   "_comment": "SYNTHETIC verified update: same incident key, revision 2, quantity raised to 3.",
-  "event_id": "evt-demo-school-0002",
+  "event_id": "evt-school-0002",
   "event_digest": "sha256:1c2d3e4f5a6b7c8d9e0f1a2b3c4d5e6f7a8b9c0d1e2f3a4b5c6d7e8f9a0b1c2d",
-  "owner_fingerprint": "fp-demo-owner-7f3a",
+  "owner_fingerprint": "fp-owner-7f3a",
   "request_id": "req-0001",
   "source_revision": 2,
   "kind": "snapshot",
