@@ -22,6 +22,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
 class ScreenTestApp : ReliefApp() {
+    val fieldIdentity = Identity.new()
     override val repo by lazy {
         val now = nowSeconds()
         val destination = Identity.new()
@@ -29,7 +30,10 @@ class ScreenTestApp : ReliefApp() {
             Directory(
                 now - 60,
                 now + 86400,
-                listOf(Recipient(destination.signer, destination.encryption, 0)),
+                listOf(
+                    Recipient(destination.signer, destination.encryption, 0),
+                    Recipient(fieldIdentity.signer, fieldIdentity.encryption, 1),
+                ),
                 1,
             )
         val wrappingKey = KeyGenerator.getInstance("AES").apply { init(256) }.generateKey()
@@ -189,5 +193,40 @@ class RequestScreenTest {
         ui.onNodeWithText("Field responder").performScrollTo().assertIsDisplayed()
         ui.onNodeWithText("Import credential").performScrollTo().assertIsDisplayed()
         assertTrue(ui.onAllNodesWithText("Open responder inbox").fetchSemanticsNodes().isEmpty())
+    }
+
+    @Test
+    @Config(qualifiers = "en")
+    fun homeShowsBothRequestActions() {
+        ui.onNodeWithText("Send an SOS").assertIsDisplayed()
+        ui.onNodeWithText("Request aid").assertIsDisplayed()
+        assertTrue(ui.onAllNodesWithText("Network").fetchSemanticsNodes().isEmpty())
+    }
+
+    @Test
+    @Config(qualifiers = "en")
+    fun provisionedResponderCanOpenInboxAndReturnHome() {
+        val app = ui.activity.application as ScreenTestApp
+        runBlocking { app.repo.provision(app.fieldIdentity.encode()) }
+        ui.onNodeWithText("Settings").performClick()
+        ui.waitUntil(10000) {
+            ui.onAllNodesWithText("Open responder inbox").fetchSemanticsNodes().isNotEmpty()
+        }
+        ui.onNodeWithText("Open responder inbox").performScrollTo().performClick()
+        ui.onNodeWithText("Responder inbox").assertIsDisplayed()
+        ui.onNodeWithText("Back").performClick()
+        ui.onNodeWithText("Send an SOS").assertIsDisplayed()
+    }
+
+    @Test
+    @Config(qualifiers = "en")
+    fun rejectedPacketWarningUpdatesInSettings() {
+        val prefs = (ui.activity.application as ScreenTestApp).repo.prefs
+        val warning = "The gateway rejected a packet. Its local history is retained."
+        ui.onNodeWithText("Settings").performClick()
+        ui.onNodeWithText("Relay status").performScrollTo().assertIsDisplayed()
+        ui.onNodeWithText(warning).assertDoesNotExist()
+        ui.runOnIdle { prefs.edit().putBoolean("gatewayRejected", true).apply() }
+        ui.onNodeWithText(warning).performScrollTo().assertIsDisplayed()
     }
 }

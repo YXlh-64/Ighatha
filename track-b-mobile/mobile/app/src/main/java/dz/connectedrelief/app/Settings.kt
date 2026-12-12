@@ -9,11 +9,15 @@ import android.provider.Settings
 import androidx.activity.compose.LocalActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.*
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.*
@@ -33,38 +37,62 @@ fun SettingsScreen(repo: Repository, openInbox: () -> Unit) {
     var savedGateway by remember { mutableStateOf(repo.gatewayUrl) }
     var addressResult by remember { mutableIntStateOf(0) } // 1=saved, 2=invalid, 3=cleared
 
-    heading(t("Settings", "الإعدادات"))
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        heading(t("Settings", "الإعدادات"))
+        note(
+            t(
+                "Configure language, request retention, and optional coordination gateway sync.",
+                "ضبط اللغة ومدة صلاحية الطلبات ومزامنة بوابة التنسيق الاختيارية.",
+            )
+        )
+    }
 
-    // Language
-    Panel {
-        section(t("Language", "اللغة"))
+    SectionDivider()
+
+    // A. Language
+    MinimalSection {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Glyph("globe", TealAccent, 18)
+            section(t("Language", "اللغة"))
+        }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             listOf("en" to "English", "ar" to "العربية").forEach { (lang, label) ->
-                FilterChip(
-                    (lang == "ar") == ar,
-                    {
+                PaletteChip(
+                    selected = (lang == "ar") == ar,
+                    label = label,
+                    onClick = {
                         repo.prefs.edit().putString("lang", lang).apply()
                         activity.recreate()
                     },
-                    label = { Text(label) },
                 )
             }
         }
     }
 
+    SectionDivider()
+
     // B. Aid Request Lifetime (separate from SOS lifetime)
-    Panel {
-        section(t("Aid request lifetime", "مدة صلاحية طلب الإغاثة"))
+    MinimalSection {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Glyph("clock", TealAccent, 18)
+            section(t("Aid request lifetime", "مدة صلاحية طلب الإغاثة"))
+        }
         var hours by remember { mutableIntStateOf(repo.prefs.getInt("hours", 24)) }
-        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             listOf(6, 12, 24).forEach { h ->
-                FilterChip(
-                    hours == h,
-                    {
+                PaletteChip(
+                    selected = hours == h,
+                    label = t("${h}h", "${h} س"),
+                    onClick = {
                         hours = h
                         repo.prefs.edit().putInt("hours", h).apply()
                     },
-                    label = { Text(t("${h}h", "${h} س")) },
                 )
             }
         }
@@ -76,34 +104,61 @@ fun SettingsScreen(repo: Repository, openInbox: () -> Unit) {
         )
     }
 
+    SectionDivider()
+
     // C. Gateway / Backend Address
-    Panel {
+    MinimalSection(verticalSpacing = 12.dp) {
         Row(
             Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            section(t("Gateway / Backend address", "عنوان البوابة / الخادم"))
+            Row(
+                Modifier.weight(1f),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Glyph("server", TealAccent, 18)
+                section(t("Gateway / Backend address", "عنوان البوابة / الخادم"))
+            }
+            Spacer(Modifier.width(8.dp))
             StatusPill(
                 if (savedGateway.isNotBlank()) t("Configured", "مضبوط")
                 else t("Not set", "غير مضبوط"),
-                if (savedGateway.isNotBlank()) Pine else Muted,
-                if (savedGateway.isNotBlank()) SoftPine else SoftNeutral,
+                if (savedGateway.isNotBlank()) DeepTeal else Muted,
+                if (savedGateway.isNotBlank()) PaleGreen else SoftNeutral,
             )
         }
         if (BuildConfig.GATEWAY_ORIGIN.isNotEmpty()) {
             var enabled by remember { mutableStateOf(repo.gatewayUrl.isNotEmpty()) }
-            note(BuildConfig.GATEWAY_ORIGIN)
-            OutlinedButton({
-                enabled = !enabled
-                repo.prefs.edit().putBoolean("deploymentGatewayEnabled", enabled).apply()
-                savedGateway = repo.gatewayUrl
-                repo.gatewayWake.trySend(Unit)
-            }) {
-                Text(if (enabled) t("Pause online sync", "إيقاف المزامنة عبر الإنترنت")
-                    else t("Enable online sync", "تفعيل المزامنة عبر الإنترنت"))
+            Text(
+                BuildConfig.GATEWAY_ORIGIN,
+                color = DeepTeal,
+                fontSize = 14.sp,
+                fontWeight = FontWeight.Medium,
+            )
+            OutlinedButton(
+                onClick = {
+                    enabled = !enabled
+                    repo.prefs.edit().putBoolean("deploymentGatewayEnabled", enabled).apply()
+                    savedGateway = repo.gatewayUrl
+                    repo.gatewayWake.trySend(Unit)
+                },
+                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+                shape = buttonShape,
+                border = BorderStroke(1.dp, if (enabled) BurntOrange else DeepTeal),
+                colors =
+                    ButtonDefaults.outlinedButtonColors(
+                        contentColor = if (enabled) BurntOrange else DeepTeal
+                    ),
+            ) {
+                Text(
+                    if (enabled) t("Pause online sync", "إيقاف المزامنة عبر الإنترنت")
+                    else t("Enable online sync", "تفعيل المزامنة عبر الإنترنت"),
+                    fontWeight = FontWeight.SemiBold,
+                )
             }
-            return@Panel
+            return@MinimalSection
         }
         note(
             t(
@@ -119,8 +174,10 @@ fun SettingsScreen(repo: Repository, openInbox: () -> Unit) {
             },
             Modifier.fillMaxWidth(),
             label = { Text(t("HTTPS address", "عنوان HTTPS")) },
-            placeholder = { Text("https://gateway.example.org:8443") },
+            placeholder = { Text("https://gateway.example.org:8443", color = Muted.copy(alpha = 0.7f)) },
             singleLine = true,
+            shape = fieldShape,
+            colors = paletteTextFieldColors(),
             isError = addressResult == 2,
         )
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -142,10 +199,12 @@ fun SettingsScreen(repo: Repository, openInbox: () -> Unit) {
                         addressResult = 2
                     }
                 },
-                colors = ButtonDefaults.buttonColors(containerColor = Pine),
-                shape = RoundedCornerShape(10.dp),
+                modifier = Modifier.heightIn(min = 48.dp),
+                elevation = ButtonDefaults.buttonElevation(defaultElevation = 0.dp),
+                colors = ButtonDefaults.buttonColors(containerColor = DeepTeal, contentColor = Color.White),
+                shape = buttonShape,
             ) {
-                Text(t("Save address", "حفظ العنوان"))
+                Text(t("Save address", "حفظ العنوان"), fontWeight = FontWeight.SemiBold)
             }
             if (savedGateway.isNotBlank()) {
                 OutlinedButton(
@@ -156,20 +215,33 @@ fun SettingsScreen(repo: Repository, openInbox: () -> Unit) {
                         savedGateway = ""
                         addressResult = 3
                     },
-                    shape = RoundedCornerShape(10.dp),
+                    modifier = Modifier.heightIn(min = 48.dp),
+                    shape = buttonShape,
+                    border = BorderStroke(1.dp, ControlOutline),
+                    colors = ButtonDefaults.outlinedButtonColors(contentColor = DeepTeal),
                 ) {
-                    Text(t("Clear", "مسح"))
+                    Text(t("Clear", "مسح"), fontWeight = FontWeight.SemiBold)
                 }
             }
         }
         when (addressResult) {
             1 ->
-                Text(
-                    t("Gateway address saved.", "حُفظ عنوان البوابة."),
-                    color = Pine,
-                    fontSize = 13.sp,
-                    fontWeight = FontWeight.Medium,
-                )
+                Row(
+                    Modifier.fillMaxWidth()
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(PaleGreen.copy(alpha = 0.75f))
+                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Glyph("check", DeepTeal, 16)
+                    Text(
+                        t("Gateway address saved.", "حُفظ عنوان البوابة."),
+                        color = DeepTeal,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                }
             3 -> note(t("Gateway address cleared.", "تم مسح عنوان البوابة."))
             2 ->
                 Text(
@@ -177,21 +249,33 @@ fun SettingsScreen(repo: Repository, openInbox: () -> Unit) {
                         "Enter a valid HTTPS address (e.g. https://host:8443).",
                         "أدخل عنوان HTTPS صالحاً (مثل https://host:8443).",
                     ),
-                    color = Brick,
+                    color = BurntOrange,
                     fontSize = 13.sp,
+                    fontWeight = FontWeight.Medium,
                 )
         }
     }
 
-    RelayStatus(repo)
-    ResponderAccess(repo, openInbox)
+    SectionDivider()
 
-    note(
-        t(
-            "Clearing app data or reinstalling erases your request keys. You will lose the ability to update or cancel those requests.",
-            "عند مسح بيانات التطبيق أو إعادة تثبيته تفقد مفاتيح طلباتك ولا يمكنك تعديلها أو إلغاؤها.",
+    RelayStatus(repo)
+    SectionDivider()
+    ResponderAccess(repo, openInbox)
+    SectionDivider()
+
+    // Local key notice
+    Row(
+        verticalAlignment = Alignment.Top,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Glyph("lock", MutedOlive, 17)
+        note(
+            t(
+                "Clearing app data or reinstalling erases your request keys. You will lose the ability to update or cancel those requests.",
+                "عند مسح بيانات التطبيق أو إعادة تثبيته تفقد مفاتيح طلباتك ولا يمكنك تعديلها أو إلغاؤها.",
+            )
         )
-    )
+    }
 }
 
 @Composable
@@ -212,7 +296,7 @@ private fun RelayStatus(repo: Repository) {
         repo.prefs.registerOnSharedPreferenceChangeListener(listener)
         onDispose { repo.prefs.unregisterOnSharedPreferenceChangeListener(listener) }
     }
-    Panel {
+    MinimalSection {
         section(t("Relay status", "حالة الترحيل"))
         note(t("Connected phones · ${mesh.peers}", "الهواتف المتصلة · ${mesh.peers}"))
         note(t("Packets carried · $carried", "الحزم المحمولة · $carried"))
@@ -284,45 +368,87 @@ internal fun RelayControls(repo: Repository) {
                 enable()
             else denied = true
         }
-    note(
+
+    val (pillLabel, pillFg, pillBg) =
         when {
-            !enabled -> t(
-                "Enable relay to send and carry encrypted requests automatically over nearby Wi-Fi Direct. This uses battery while active.",
-                "فعّل الترحيل لإرسال الطلبات المشفّرة وحملها تلقائياً عبر Wi-Fi Direct مع الهواتف القريبة. يستهلك الترحيل البطارية أثناء تشغيله.",
-            )
-            mesh.peers > 0 -> t("Connected peers: ${mesh.peers}", "الأجهزة المتصلة: ${mesh.peers}")
-            mesh.active -> t("Relay is waiting for a nearby phone.", "الترحيل بانتظار هاتف قريب.")
-            else -> t("Relay enabled. Waiting for Wi-Fi Direct.", "الترحيل مفعّل. بانتظار Wi-Fi Direct.")
+            !enabled -> Triple(t("Off", "متوقف"), Muted, SoftNeutral)
+            mesh.peers > 0 ->
+                Triple(
+                    t("${mesh.peers} connected", "${mesh.peers} متصل"),
+                    DeepTeal,
+                    PaleGreen,
+                )
+            mesh.active -> Triple(t("Active", "نشط"), DeepTeal, SoftTeal)
+            else -> Triple(t("Starting", "قيد البدء"), BurntOrange, SoftAmber)
         }
-    )
-    WideButton(
-        if (enabled) t("Pause relay", "إيقاف الترحيل") else t("Enable relay", "تفعيل الترحيل"),
-        {
-            if (enabled) {
-                repo.prefs.edit().putBoolean("relay", false).apply()
-                context.stopService(Intent(context, RelayService::class.java))
-                enabled = false
-                denied = false
-                repo.mesh.value = MeshState(sync = mesh.sync)
-            } else {
-                val needed = radioPermissions().toMutableList()
-                if (Build.VERSION.SDK_INT >= 33) needed += Manifest.permission.POST_NOTIFICATIONS
-                val missing =
-                    needed.filter {
-                        context.checkSelfPermission(it) != PackageManager.PERMISSION_GRANTED
-                    }
-                if (missing.isEmpty()) enable() else perm.launch(missing.toTypedArray())
+
+    MinimalSection(verticalSpacing = 10.dp) {
+        Row(
+            Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Glyph("radio", if (enabled) DeepTeal else TealAccent, 19)
+                section(t("Offline relay", "الترحيل دون إنترنت"))
             }
-        },
-    )
-    if (denied || enabled && mesh.fault.isNotEmpty())
-        Panel {
-            note(
-                when (if (denied) "permission" else mesh.fault) {
-                    "location" -> t(
-                        "Turn on Android Location so Wi-Fi Direct can discover nearby phones.",
-                        "فعّل الموقع في إعدادات أندرويد ليتمكن Wi-Fi Direct من اكتشاف الهواتف القريبة.",
+            StatusPill(pillLabel, pillFg, pillBg)
+        }
+        note(
+            when {
+                !enabled ->
+                    t(
+                        "Enable relay to send and carry encrypted requests automatically over nearby Wi-Fi Direct. This uses battery while active.",
+                        "فعّل الترحيل لإرسال الطلبات المشفّرة وحملها تلقائياً عبر Wi-Fi Direct مع الهواتف القريبة. يستهلك الترحيل البطارية أثناء تشغيله.",
                     )
+                mesh.peers > 0 -> t("Connected peers: ${mesh.peers}", "الأجهزة المتصلة: ${mesh.peers}")
+                mesh.active -> t("Relay is waiting for a nearby phone.", "الترحيل بانتظار هاتف قريب.")
+                else -> t("Relay enabled. Waiting for Wi-Fi Direct.", "الترحيل مفعّل. بانتظار Wi-Fi Direct.")
+            }
+        )
+        if (enabled) {
+            OutlinedButton(
+                onClick = {
+                    repo.prefs.edit().putBoolean("relay", false).apply()
+                    context.stopService(Intent(context, RelayService::class.java))
+                    enabled = false
+                    denied = false
+                    repo.mesh.value = MeshState(sync = mesh.sync)
+                },
+                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+                shape = buttonShape,
+                border = BorderStroke(1.2.dp, DeepTeal),
+                colors = ButtonDefaults.outlinedButtonColors(contentColor = DeepTeal),
+            ) {
+                Text(t("Pause relay", "إيقاف الترحيل"), fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
+            }
+        } else {
+            WideButton(
+                t("Enable relay", "تفعيل الترحيل"),
+                {
+                    val needed = radioPermissions().toMutableList()
+                    if (Build.VERSION.SDK_INT >= 33) needed += Manifest.permission.POST_NOTIFICATIONS
+                    val missing =
+                        needed.filter {
+                            context.checkSelfPermission(it) != PackageManager.PERMISSION_GRANTED
+                        }
+                    if (missing.isEmpty()) enable() else perm.launch(missing.toTypedArray())
+                },
+            )
+        }
+    }
+    if (denied || enabled && mesh.fault.isNotEmpty())
+        Panel(containerColor = SoftAmber) {
+            Text(
+                when (if (denied) "permission" else mesh.fault) {
+                    "location" ->
+                        t(
+                            "Turn on Android Location so Wi-Fi Direct can discover nearby phones.",
+                            "فعّل الموقع في إعدادات أندرويد ليتمكن Wi-Fi Direct من اكتشاف الهواتف القريبة.",
+                        )
                     "radio" ->
                         t(
                             "Turn on Wi-Fi to discover nearby phones over Wi-Fi Direct.",
@@ -338,20 +464,28 @@ internal fun RelayControls(repo: Repository) {
                             "Wi-Fi Direct unavailable. Check Wi-Fi and location settings. Discovery will retry.",
                             "تعذر تشغيل Wi-Fi Direct. تحقق من الواي فاي والموقع. ستُعاد المحاولة.",
                         )
-                }
+                },
+                color = DeepTeal,
+                fontSize = 13.sp,
+                lineHeight = 19.sp,
             )
-            TextButton({
-                context.startActivity(
-                    if (denied || mesh.fault == "permission")
-                        Intent(
-                            Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
-                            android.net.Uri.parse("package:" + context.packageName),
-                        )
-                    else if (mesh.fault == "location") Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS)
-                    else Intent(Settings.ACTION_SETTINGS)
-                )
-            }) {
-                Text(t("Open phone settings", "فتح إعدادات الهاتف"))
+            OutlinedButton(
+                onClick = {
+                    context.startActivity(
+                        if (denied || mesh.fault == "permission")
+                            Intent(
+                                Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                                android.net.Uri.parse("package:" + context.packageName),
+                            )
+                        else if (mesh.fault == "location") Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS)
+                        else Intent(Settings.ACTION_SETTINGS)
+                    )
+                },
+                shape = buttonShape,
+                border = BorderStroke(1.dp, BurntOrange),
+                colors = ButtonDefaults.outlinedButtonColors(contentColor = BurntOrange),
+            ) {
+                Text(t("Open phone settings", "فتح إعدادات الهاتف"), fontWeight = FontWeight.SemiBold)
             }
         }
 }
@@ -391,7 +525,7 @@ private fun ResponderAccess(repo: Repository, openInbox: () -> Unit) {
             }
         }
 
-    Panel {
+    MinimalSection {
         section(t("Field responder", "المستجيب الميداني"))
         note(
             if (credential)

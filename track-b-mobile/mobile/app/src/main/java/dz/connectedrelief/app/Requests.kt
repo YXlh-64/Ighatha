@@ -5,6 +5,7 @@ import android.content.pm.PackageManager
 import android.os.SystemClock
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -66,11 +67,14 @@ private fun Choices(
     selected: (Int) -> Boolean,
     choose: (Int) -> Unit,
 ) {
-    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Text(label, color = Ink, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Text(label, color = DeepTeal, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(2.dp),
+        ) {
             values.forEachIndexed { i, name ->
-                FilterChip(selected(i), { choose(i) }, label = { Text(name) })
+                PaletteChip(selected = selected(i), label = name, onClick = { choose(i) })
             }
         }
     }
@@ -150,13 +154,30 @@ fun SosQuickScreen(repo: Repository, saved: (String) -> Unit) {
         Column(
             Modifier.weight(1f)
                 .verticalScroll(rememberScrollState())
-                .padding(horizontal = 20.dp, vertical = 14.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+                .padding(horizontal = 20.dp, vertical = 20.dp),
+            verticalArrangement = Arrangement.spacedBy(18.dp),
         ) {
-            heading(t("Send an SOS", "إرسال استغاثة"))
+            // Minimal Emergency Header
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Glyph("sos", SosRed, 28)
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    heading(t("Send an SOS", "إرسال استغاثة"))
+                    Text(
+                        t("Fast offline distress signal", "نداء استغاثة فوري دون إنترنت"),
+                        color = SosRed,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Medium,
+                    )
+                }
+            }
+
+            SectionDivider()
 
             // 1. Automatically detected location
-            Panel {
+            MinimalSection {
                 Row(
                     Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -164,14 +185,14 @@ fun SosQuickScreen(repo: Repository, saved: (String) -> Unit) {
                 ) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        Glyph("pin", Pine, 18)
+                        Glyph("pin", TealAccent, 18)
                         section(t("Current location", "الموقع الحالي"))
                     }
                     when {
-                        locating -> StatusPill(t("Detecting…", "جارٍ التحديد…"), Amber, SoftAmber)
-                        fix != null -> StatusPill(t("Detected", "تم التحديد"), Pine, SoftPine)
+                        locating -> StatusPill(t("Detecting…", "جارٍ التحديد…"), BurntOrange, SoftAmber)
+                        fix != null -> StatusPill(t("Detected", "تم التحديد"), DeepTeal, PaleGreen)
                         else -> StatusPill(t("Not detected", "غير محدد"), Muted, SoftNeutral)
                     }
                 }
@@ -179,8 +200,8 @@ fun SosQuickScreen(repo: Repository, saved: (String) -> Unit) {
                     val loc = fix!!
                     Text(
                         "${"%.5f".format(loc.lat / 1e6)}, ${"%.5f".format(loc.lon / 1e6)}  (± ${loc.accuracy} m)",
-                        color = Ink,
-                        fontWeight = FontWeight.SemiBold,
+                        color = DeepTeal,
+                        fontWeight = FontWeight.Bold,
                         fontSize = 15.sp,
                     )
                     note(
@@ -218,7 +239,7 @@ fun SosQuickScreen(repo: Repository, saved: (String) -> Unit) {
                     )
                 }
                 OutlinedButton(
-                    {
+                    onClick = {
                         if (hasLocationPermission()) detectLocation()
                         else
                             permission.launch(
@@ -229,52 +250,73 @@ fun SosQuickScreen(repo: Repository, saved: (String) -> Unit) {
                             )
                     },
                     enabled = !locating,
+                    shape = buttonShape,
+                    border = BorderStroke(1.dp, ControlOutline),
+                    colors = ButtonDefaults.outlinedButtonColors(contentColor = DeepTeal),
                 ) {
-                    Glyph("pin", Pine, 16)
-                    Spacer(Modifier.width(6.dp))
+                    Glyph("pin", TealAccent, 16)
+                    Spacer(Modifier.width(8.dp))
                     Text(
                         when {
                             locating -> t("Finding location…", "جارٍ تحديد الموقع…")
                             fix != null -> t("Refresh location", "تحديث الموقع")
                             else -> t("Detect my location", "تحديد موقعي")
-                        }
+                        },
+                        fontWeight = FontWeight.SemiBold,
                     )
                 }
             }
 
+            SectionDivider()
+
             // 2. Emergency priority
-            Panel {
+            MinimalSection(verticalSpacing = 10.dp) {
                 section(t("Emergency priority", "أولوية الطوارئ"))
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     priorityOptions.forEach { (ordinal, title, subtitle) ->
                         val picked = severity == ordinal
-                        val borderColor = if (picked) Brick else Line
-                        val bgColor = if (picked) SoftBrick else Color.White
+                        val accentColor =
+                            when (ordinal) {
+                                Severity.CRITICAL.ordinal -> SosRed
+                                Severity.HIGH.ordinal -> BurntOrange
+                                else -> DeepTeal
+                            }
+                        val pickedBg =
+                            when (ordinal) {
+                                Severity.CRITICAL.ordinal -> SoftSosRed
+                                Severity.HIGH.ordinal -> SoftAmber
+                                else -> PaleGreen.copy(alpha = 0.65f)
+                            }
+                        val bgColor = if (picked) pickedBg else SoftSurface
                         Row(
                             Modifier.fillMaxWidth()
                                 .clip(RoundedCornerShape(12.dp))
                                 .background(bgColor)
-                                .border(if (picked) 2.dp else 1.dp, borderColor, RoundedCornerShape(12.dp))
+                                .then(
+                                    if (picked)
+                                        Modifier.border(1.5.dp, accentColor, RoundedCornerShape(12.dp))
+                                    else Modifier.border(1.dp, Hairline, RoundedCornerShape(12.dp))
+                                )
                                 .clickable { severity = ordinal }
-                                .padding(horizontal = 12.dp, vertical = 10.dp),
+                                .padding(horizontal = 14.dp, vertical = 12.dp),
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
                         ) {
                             Box(
                                 Modifier.size(22.dp)
                                     .clip(CircleShape)
-                                    .background(if (picked) Brick else Color.Transparent)
-                                    .border(2.dp, if (picked) Brick else Muted, CircleShape),
+                                    .background(if (picked) accentColor else Color.Transparent)
+                                    .border(1.5.dp, if (picked) accentColor else ControlOutline, CircleShape),
                                 contentAlignment = Alignment.Center,
                             ) {
-                                if (picked) Glyph("check", Color.White, 13)
+                                if (picked) Glyph("check", Color.White, 12)
                             }
-                            Column(Modifier.weight(1f)) {
+                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                 Text(
                                     title,
-                                    color = if (picked) Brick else Ink,
+                                    color = if (picked) accentColor else DeepTeal,
                                     fontWeight = FontWeight.Bold,
-                                    fontSize = 16.sp,
+                                    fontSize = 15.sp,
                                 )
                                 note(subtitle)
                             }
@@ -289,7 +331,8 @@ fun SosQuickScreen(repo: Repository, saved: (String) -> Unit) {
                         "Could not save SOS. Please try again.",
                         "تعذر حفظ الاستغاثة. يرجى المحاولة مجدداً.",
                     ),
-                    color = Brick,
+                    color = SosRed,
+                    fontWeight = FontWeight.Medium,
                 )
             if (!repo.canEncrypt())
                 note(
@@ -300,11 +343,11 @@ fun SosQuickScreen(repo: Repository, saved: (String) -> Unit) {
                 )
         }
 
-        // Prominent sticky bottom SOS button
-        HorizontalDivider(color = Line)
+        // Prominent sticky bottom SOS button (#D32F2F)
+        SectionDivider()
         Column(
             Modifier.fillMaxWidth()
-                .background(Color.White)
+                .background(CardBg)
                 .padding(horizontal = 20.dp, vertical = 14.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
@@ -315,10 +358,16 @@ fun SosQuickScreen(repo: Repository, saved: (String) -> Unit) {
                 },
                 modifier = Modifier.fillMaxWidth().heightIn(min = 58.dp),
                 enabled = !busy && repo.canEncrypt(),
-                shape = RoundedCornerShape(14.dp),
-                colors = ButtonDefaults.buttonColors(containerColor = Brick),
+                shape = buttonShape,
+                elevation = ButtonDefaults.buttonElevation(defaultElevation = 0.dp, pressedElevation = 0.dp),
+                colors =
+                    ButtonDefaults.buttonColors(
+                        containerColor = SosRed,
+                        contentColor = Color.White,
+                        disabledContainerColor = SageGreen.copy(alpha = 0.45f),
+                    ),
             ) {
-                Glyph("sos", Color.White, 22)
+                Glyph("sos", Color.White, 24)
                 Spacer(Modifier.width(10.dp))
                 Text(
                     t("Send SOS", "إرسال استغاثة"),
@@ -332,7 +381,15 @@ fun SosQuickScreen(repo: Repository, saved: (String) -> Unit) {
     if (confirm)
         AlertDialog(
             onDismissRequest = { if (!busy) confirm = false },
-            title = { Text(t("Confirm SOS", "تأكيد الاستغاثة")) },
+            containerColor = CardBg,
+            shape = RoundedCornerShape(20.dp),
+            title = {
+                Text(
+                    t("Confirm SOS", "تأكيد الاستغاثة"),
+                    color = DeepTeal,
+                    fontWeight = FontWeight.Bold,
+                )
+            },
             text = {
                 val locLine =
                     fix?.let {
@@ -351,7 +408,8 @@ fun SosQuickScreen(repo: Repository, saved: (String) -> Unit) {
                         t(
                             "Save this SOS on your phone now for encrypted emergency forwarding.",
                             "احفظ نداء الاستغاثة على هاتفك الآن لترحيله مشفّراً إلى المستجيبين.",
-                        )
+                        ),
+                    color = Muted,
                 )
             },
             confirmButton = {
@@ -390,11 +448,17 @@ fun SosQuickScreen(repo: Repository, saved: (String) -> Unit) {
                     },
                     enabled = !busy,
                 ) {
-                    Text(t("Confirm and save", "تأكيد وحفظ"), color = Brick, fontWeight = FontWeight.Bold)
+                    Text(
+                        t("Confirm and save", "تأكيد وحفظ"),
+                        color = SosRed,
+                        fontWeight = FontWeight.Bold,
+                    )
                 }
             },
             dismissButton = {
-                TextButton({ confirm = false }, enabled = !busy) { Text(t("Cancel", "إلغاء")) }
+                TextButton({ confirm = false }, enabled = !busy) {
+                    Text(t("Cancel", "إلغاء"), color = Muted, fontWeight = FontWeight.SemiBold)
+                }
             },
         )
 }
@@ -489,28 +553,32 @@ fun RequestForm(
         Column(
             Modifier.weight(1f)
                 .verticalScroll(rememberScrollState())
-                .padding(horizontal = 20.dp, vertical = 18.dp),
-            verticalArrangement = Arrangement.spacedBy(15.dp),
+                .padding(horizontal = 20.dp, vertical = 20.dp),
+            verticalArrangement = Arrangement.spacedBy(18.dp),
         ) {
-            heading(
-                if (existing != null) t("Update request", "تحديث الطلب")
-                else typeName(type.ordinal)
-            )
-            note(
-                if (type == Incident.SOS)
-                    t(
-                        "Update the emergency details for responders.",
-                        "حدّث تفاصيل الاستغاثة للمستجيبين.",
-                    )
-                else
-                    t(
-                        "Describe your situation and select the supplies or humanitarian assistance you need.",
-                        "صف وضعك واختر اللوازم أو المساعدة الإنسانية التي تحتاجها.",
-                    )
-            )
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                heading(
+                    if (existing != null) t("Update request", "تحديث الطلب")
+                    else typeName(type.ordinal)
+                )
+                note(
+                    if (type == Incident.SOS)
+                        t(
+                            "Update the emergency details for responders.",
+                            "حدّث تفاصيل الاستغاثة للمستجيبين.",
+                        )
+                    else
+                        t(
+                            "Describe your situation and select the supplies or humanitarian assistance you need.",
+                            "صف وضعك واختر اللوازم أو المساعدة الإنسانية التي تحتاجها.",
+                        )
+                )
+            }
+
+            SectionDivider()
 
             // Section 1: Situation & urgency
-            Panel {
+            MinimalSection(verticalSpacing = 12.dp) {
                 section(t("1. Situation & urgency", "1. الحالة ودرجة الخطورة"))
                 Choices(t("Condition", "الحالة"), conditions(), { it == condition }, { condition = it })
                 Choices(t("Severity", "درجة الخطورة"), severities(), { it == severity }, { severity = it })
@@ -520,13 +588,17 @@ fun RequestForm(
                     Modifier.fillMaxWidth(),
                     label = { Text(t("People affected", "عدد المتضررين")) },
                     singleLine = true,
+                    shape = fieldShape,
+                    colors = paletteTextFieldColors(),
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                     isError = invalid && snapshot.people !in 1..999,
                 )
             }
 
+            SectionDivider()
+
             // Section 2: Assistance needed
-            Panel {
+            MinimalSection(verticalSpacing = 12.dp) {
                 section(t("2. Assistance needed", "2. المساعدة المطلوبة"))
                 Choices(
                     t("What is needed?", "ما المطلوب؟"),
@@ -539,6 +611,8 @@ fun RequestForm(
                     { description = it },
                     Modifier.fillMaxWidth(),
                     label = { Text(t("Short description (optional)", "وصف موجز (اختياري)")) },
+                    shape = fieldShape,
+                    colors = paletteTextFieldColors(),
                     supportingText = {
                         Text(
                             t(
@@ -551,20 +625,40 @@ fun RequestForm(
                 )
             }
 
+            SectionDivider()
+
             // Section 3: Location
-            Panel {
-                section(t("3. Location (optional)", "3. الموقع (اختياري)"))
+            MinimalSection(verticalSpacing = 12.dp) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Glyph("pin", TealAccent, 18)
+                    section(t("3. Location (optional)", "3. الموقع (اختياري)"))
+                }
                 if (fix != null) {
                     val loc = fix!!
-                    note(
-                        (if (cached) t("Last known fix", "آخر موقع معروف")
-                        else t("GPS / device fix", "موقع الجهاز")) + " · " + stamp(loc.time)
-                    )
-                    note("${loc.lat / 1e6}, ${loc.lon / 1e6}  ± ${loc.accuracy} m")
-                    TextButton({ fix = null }) { Text(t("Remove coordinates", "حذف الإحداثيات")) }
+                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        note(
+                            (if (cached) t("Last known fix", "آخر موقع معروف")
+                            else t("GPS / device fix", "موقع الجهاز")) + " · " + stamp(loc.time)
+                        )
+                        Text(
+                            "${loc.lat / 1e6}, ${loc.lon / 1e6}  ± ${loc.accuracy} m",
+                            color = DeepTeal,
+                            fontWeight = FontWeight.SemiBold,
+                            fontSize = 14.sp,
+                        )
+                        TextButton(
+                            onClick = { fix = null },
+                            contentPadding = PaddingValues(horizontal = 0.dp, vertical = 0.dp),
+                        ) {
+                            Text(t("Remove coordinates", "حذف الإحداثيات"), color = BurntOrange)
+                        }
+                    }
                 }
                 OutlinedButton(
-                    {
+                    onClick = {
                         if (
                             context.checkSelfPermission(Manifest.permission.ACCESS_COARSE_LOCATION) ==
                                 PackageManager.PERMISSION_GRANTED
@@ -579,12 +673,16 @@ fun RequestForm(
                             )
                     },
                     enabled = !locating,
+                    shape = buttonShape,
+                    border = BorderStroke(1.dp, ControlOutline),
+                    colors = ButtonDefaults.outlinedButtonColors(contentColor = DeepTeal),
                 ) {
-                    Glyph("pin", Pine, 18)
-                    Spacer(Modifier.width(6.dp))
+                    Glyph("pin", TealAccent, 17)
+                    Spacer(Modifier.width(8.dp))
                     Text(
                         if (locating) t("Finding location…", "جارٍ تحديد الموقع…")
-                        else t("Use phone location", "استخدام موقع الهاتف")
+                        else t("Use phone location", "استخدام موقع الهاتف"),
+                        fontWeight = FontWeight.SemiBold,
                     )
                 }
                 OutlinedTextField(
@@ -592,6 +690,8 @@ fun RequestForm(
                     { landmark = it },
                     Modifier.fillMaxWidth(),
                     label = { Text(t("Nearby landmark (optional)", "معلم قريب (اختياري)")) },
+                    shape = fieldShape,
+                    colors = paletteTextFieldColors(),
                     isError = landmark.toByteArray().size > 160,
                 )
                 if (notice == 1 || notice == 2)
@@ -609,7 +709,8 @@ fun RequestForm(
                         "Enter 1–999 people, select at least one need, and keep text within 240 bytes (landmark 160).",
                         "أدخل عدداً من 1 إلى 999 واختر حاجة واحدة على الأقل. الحد 240 بايت للوصف و160 للمعلم.",
                     ),
-                    color = Brick,
+                    color = BurntOrange,
+                    fontWeight = FontWeight.Medium,
                 )
             if (notice == 3)
                 Text(
@@ -617,7 +718,8 @@ fun RequestForm(
                         "Could not save. Your request is still open here.",
                         "تعذر الحفظ. طلبك ما زال مفتوحاً هنا.",
                     ),
-                    color = Brick,
+                    color = BurntOrange,
+                    fontWeight = FontWeight.Medium,
                 )
             if (notice == 5)
                 Text(
@@ -625,10 +727,24 @@ fun RequestForm(
                         "Cannot open the saved draft. Check the phone clock and storage, then reopen this screen.",
                         "تعذّر فتح المسودة. تحقّق من ساعة الهاتف ومساحة التخزين ثم أعد فتح الشاشة.",
                     ),
-                    color = Brick,
+                    color = BurntOrange,
+                    fontWeight = FontWeight.Medium,
                 )
             if (notice == 4)
-                note(t("Encrypted draft saved on this phone.", "حُفظت المسودة مشفّرة على هذا الهاتف."))
+                Panel(containerColor = PaleGreen.copy(alpha = 0.75f)) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Glyph("check", DeepTeal, 16)
+                        Text(
+                            t("Encrypted draft saved on this phone.", "حُفظت المسودة مشفّرة على هذا الهاتف."),
+                            color = DeepTeal,
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                    }
+                }
             if (!repo.canEncrypt())
                 note(
                     t(
@@ -639,10 +755,10 @@ fun RequestForm(
         }
 
         // Sticky accessible bottom submission bar
-        HorizontalDivider(color = Line)
+        SectionDivider()
         Column(
             Modifier.fillMaxWidth()
-                .background(Color.White)
+                .background(CardBg)
                 .padding(horizontal = 20.dp, vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
@@ -654,7 +770,7 @@ fun RequestForm(
                 type == Incident.SOS,
             )
             OutlinedButton(
-                {
+                onClick = {
                     if (valid())
                         scope.launch {
                             notice =
@@ -670,10 +786,13 @@ fun RequestForm(
                                 else 3
                         }
                 },
-                Modifier.fillMaxWidth(),
+                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
                 enabled = loaded && !busy,
+                shape = buttonShape,
+                border = BorderStroke(1.dp, ControlOutline),
+                colors = ButtonDefaults.outlinedButtonColors(contentColor = DeepTeal),
             ) {
-                Text(t("Save draft", "حفظ مسودة"))
+                Text(t("Save draft", "حفظ مسودة"), fontWeight = FontWeight.SemiBold)
             }
         }
     }
@@ -681,7 +800,15 @@ fun RequestForm(
     if (confirm)
         AlertDialog(
             onDismissRequest = { if (!busy) confirm = false },
-            title = { Text(t("Confirm request", "تأكيد الطلب")) },
+            containerColor = CardBg,
+            shape = RoundedCornerShape(20.dp),
+            title = {
+                Text(
+                    t("Confirm request", "تأكيد الطلب"),
+                    color = DeepTeal,
+                    fontWeight = FontWeight.Bold,
+                )
+            },
             text = {
                 Text(
                     typeName(type.ordinal) +
@@ -693,7 +820,8 @@ fun RequestForm(
                         t(
                             "Save on this phone for encrypted forwarding to responders.",
                             "احفظ الطلب على هذا الهاتف لترحيله مشفّراً إلى المستجيبين.",
-                        )
+                        ),
+                    color = Muted,
                 )
             },
             confirmButton = {
@@ -723,11 +851,17 @@ fun RequestForm(
                     },
                     enabled = !busy,
                 ) {
-                    Text(t("Confirm and save", "تأكيد وحفظ"))
+                    Text(
+                        t("Confirm and save", "تأكيد وحفظ"),
+                        color = DeepTeal,
+                        fontWeight = FontWeight.Bold,
+                    )
                 }
             },
             dismissButton = {
-                TextButton({ confirm = false }, enabled = !busy) { Text(t("Edit", "تعديل")) }
+                TextButton({ confirm = false }, enabled = !busy) {
+                    Text(t("Edit", "تعديل"), color = Muted, fontWeight = FontWeight.SemiBold)
+                }
             },
         )
 }
@@ -987,7 +1121,7 @@ fun RequestTimeline(
         }
     }
 
-    Panel {
+    MinimalSection(verticalSpacing = 12.dp) {
         Row(
             Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
@@ -997,17 +1131,17 @@ fun RequestTimeline(
             val (badgeText, badgeFg, badgeBg) =
                 when {
                     canceled && cancelConfirmed != null ->
-                        Triple(t("Cancelled", "ملغى"), Brick, SoftBrick)
+                        Triple(t("Cancelled", "ملغى"), BurntOrange, SoftBrick)
                     canceled ->
-                        Triple(t("Cancel requested", "طلب إلغاء"), Brick, SoftBrick)
+                        Triple(t("Cancel requested", "طلب إلغاء"), BurntOrange, SoftBrick)
                     opAction != null ->
-                        Triple(actionName(Action.entries[opAction.action]), Pine, SoftPine)
+                        Triple(actionName(Action.entries[opAction.action]), DeepTeal, PaleGreen)
                     row.confirmed ->
-                        Triple(t("Destination confirmed", "تأكد الاستلام"), Pine, SoftPine)
+                        Triple(t("Destination confirmed", "تأكد الاستلام"), DeepTeal, PaleGreen)
                     row.reported ->
-                        Triple(t("Relayed", "مُرحَّل"), Amber, SoftAmber)
+                        Triple(t("Relayed", "مُرحَّل"), BurntOrange, SoftAmber)
                     else ->
-                        Triple(t("Saved on this phone", "محفوظ على الهاتف"), Muted, SoftNeutral)
+                        Triple(t("Saved on this phone", "محفوظ على الهاتف"), DeepTeal, SoftTeal)
                 }
             StatusPill(badgeText, badgeFg, badgeBg)
         }
@@ -1017,11 +1151,11 @@ fun RequestTimeline(
                 val isLast = index == steps.lastIndex
                 val nodeColor =
                     when (step.state) {
-                        StepStatus.COMPLETED -> Pine
-                        StepStatus.PROVISIONAL -> Amber
-                        StepStatus.CANCELLED -> Brick
+                        StepStatus.COMPLETED -> DeepTeal
+                        StepStatus.PROVISIONAL -> WarmOrange
+                        StepStatus.CANCELLED -> BurntOrange
                         StepStatus.PENDING,
-                        StepStatus.UNAVAILABLE -> Line
+                        StepStatus.UNAVAILABLE -> SageGreen
                     }
                 val stateLabel =
                     when (step.state) {
@@ -1033,9 +1167,9 @@ fun RequestTimeline(
                     }
                 val labelColor =
                     when (step.state) {
-                        StepStatus.COMPLETED -> Pine
-                        StepStatus.PROVISIONAL -> Amber
-                        StepStatus.CANCELLED -> Brick
+                        StepStatus.COMPLETED -> DeepTeal
+                        StepStatus.PROVISIONAL -> BurntOrange
+                        StepStatus.CANCELLED -> BurntOrange
                         StepStatus.PENDING,
                         StepStatus.UNAVAILABLE -> Muted
                     }
@@ -1048,36 +1182,36 @@ fun RequestTimeline(
                         horizontalAlignment = Alignment.CenterHorizontally,
                     ) {
                         Box(
-                            Modifier.size(22.dp)
+                            Modifier.size(20.dp)
                                 .clip(CircleShape)
                                 .background(
                                     when (step.state) {
-                                        StepStatus.COMPLETED -> Pine
+                                        StepStatus.COMPLETED -> DeepTeal
                                         StepStatus.PROVISIONAL -> SoftAmber
-                                        StepStatus.CANCELLED -> Brick
-                                        StepStatus.PENDING -> Color.White
+                                        StepStatus.CANCELLED -> BurntOrange
+                                        StepStatus.PENDING -> LightMint
                                         StepStatus.UNAVAILABLE -> SoftNeutral
                                     }
                                 )
-                                .border(2.dp, nodeColor, CircleShape),
+                                .border(1.5.dp, nodeColor, CircleShape),
                             contentAlignment = Alignment.Center,
                         ) {
                             when (step.state) {
-                                StepStatus.COMPLETED -> Glyph("check", Color.White, 12)
+                                StepStatus.COMPLETED -> Glyph("check", Color.White, 11)
                                 StepStatus.PROVISIONAL ->
-                                    Box(Modifier.size(8.dp).clip(CircleShape).background(Amber))
+                                    Box(Modifier.size(7.dp).clip(CircleShape).background(BurntOrange))
                                 StepStatus.CANCELLED ->
-                                    Box(Modifier.size(8.dp).clip(CircleShape).background(Color.White))
+                                    Box(Modifier.size(7.dp).clip(CircleShape).background(Color.White))
                                 StepStatus.PENDING,
                                 StepStatus.UNAVAILABLE -> Unit
                             }
                         }
                         if (!isLast) {
                             Box(
-                                Modifier.width(2.dp)
+                                Modifier.width(1.5.dp)
                                     .weight(1f)
                                     .background(
-                                        if (step.state == StepStatus.COMPLETED) Pine else Line
+                                        if (step.state == StepStatus.COMPLETED) TealAccent else Hairline
                                     )
                             )
                         }
@@ -1093,7 +1227,7 @@ fun RequestTimeline(
                         ) {
                             Text(
                                 step.title,
-                                color = if (step.state == StepStatus.CANCELLED) Brick else Ink,
+                                color = if (step.state == StepStatus.CANCELLED) BurntOrange else DeepTeal,
                                 fontWeight = FontWeight.SemiBold,
                                 fontSize = 15.sp,
                             )
@@ -1101,12 +1235,12 @@ fun RequestTimeline(
                                 stateLabel,
                                 color = labelColor,
                                 fontSize = 12.sp,
-                                fontWeight = FontWeight.Medium,
+                                fontWeight = FontWeight.SemiBold,
                             )
                         }
                         note(step.detail)
                         if (step.timestamp != null) {
-                            Text(step.timestamp, color = Muted, fontSize = 12.sp)
+                            Text(step.timestamp, color = MutedOlive, fontSize = 12.sp, fontWeight = FontWeight.Medium)
                         }
                     }
                 }
@@ -1115,6 +1249,7 @@ fun RequestTimeline(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun RequestDetail(
     repo: Repository,
@@ -1147,71 +1282,101 @@ fun RequestDetail(
     var failed by remember { mutableStateOf(false) }
     var outcome by rememberSaveable { mutableStateOf("") }
     val canceled = row.kind == Kind.CANCEL.ordinal
+    val isSos = row.type == Incident.SOS.ordinal
 
     if (justSaved) {
-        Row(
-            Modifier.fillMaxWidth()
-                .clip(shape)
-                .background(SoftPine)
-                .border(1.dp, Pine, shape)
-                .padding(14.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-            Glyph("check", Pine, 20)
-            Text(
-                t(
-                    "Saved on this phone. Your encrypted request is ready for offline relay.",
-                    "حُفظ الطلب على هذا الهاتف وهو جاهز للترحيل المشفّر دون إنترنت.",
-                ),
-                color = Ink,
-                fontSize = 14.sp,
-                fontWeight = FontWeight.Medium,
+        Panel(containerColor = PaleGreen.copy(alpha = 0.8f)) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Glyph("check", DeepTeal, 18)
+                Text(
+                    t(
+                        "Saved on this phone. Your encrypted request is ready for offline relay.",
+                        "حُفظ الطلب على هذا الهاتف وهو جاهز للترحيل المشفّر دون إنترنت.",
+                    ),
+                    color = DeepTeal,
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.SemiBold,
+                )
+            }
+        }
+    }
+
+    // Minimal Request Header
+    Row(
+        Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Glyph(if (isSos) "sos" else "aid", if (isSos) SosRed else TealAccent, 26)
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            heading(typeName(row.type))
+            note(
+                t("Request", "طلب") +
+                    " #" +
+                    row.id.takeLast(8).uppercase() +
+                    " · " +
+                    t("Revision", "المراجعة") +
+                    " " +
+                    row.revision +
+                    " · " +
+                    stamp(row.updated)
             )
         }
     }
 
-    heading(typeName(row.type))
-    note(
-        t("Request", "طلب") +
-            " #" +
-            row.id.takeLast(8).uppercase() +
-            " · " +
-            t("Revision", "المراجعة") +
-            " " +
-            row.revision +
-            " · " +
-            stamp(row.updated)
-    )
+    if (row.own && !row.confirmed && now < row.expires) {
+        SectionDivider()
+        RelayControls(repo)
+    }
 
-    // Visual request tracking timeline
-    if (row.own && !row.confirmed && now < row.expires) RelayControls(repo)
+    SectionDivider()
     RequestTimeline(row, history, revisions, now)
 
     if (row.own && responses.any { it.authority })
-        note(androidx.compose.ui.res.stringResource(R.string.platform_received))
+        Panel(containerColor = PaleGreen.copy(alpha = 0.65f)) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Glyph("check", DeepTeal, 18)
+                Text(
+                    androidx.compose.ui.res.stringResource(R.string.platform_received),
+                    color = DeepTeal,
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.Medium,
+                )
+            }
+        }
     if (row.own && row.reported && !row.confirmed && now < row.expires) {
-        note(
-            t(
-                "Waiting for the destination’s signed receipt. Keep relay on. A nearby phone can bring the receipt back even while you are offline.",
-                "بانتظار إيصال موقّع من الوجهة. أبقِ الترحيل مفعّلًا ليعيد هاتف قريب الإيصال إليك حتى دون إنترنت.",
+        Panel(containerColor = SoftTeal) {
+            Text(
+                t(
+                    "Waiting for the destination’s signed receipt. Keep relay on. A nearby phone can bring the receipt back even while you are offline.",
+                    "بانتظار إيصال موقّع من الوجهة. أبقِ الترحيل مفعّلًا ليعيد هاتف قريب الإيصال إليك حتى دون إنترنت.",
+                ),
+                color = DeepTeal,
+                fontSize = 13.sp,
+                lineHeight = 19.sp,
             )
-        )
+        }
     }
 
     if (now >= row.expires) {
-        Panel {
+        Panel(containerColor = SoftBrick) {
             Text(
                 t(
                     "Transmission expired. The incident may still need attention.",
                     "انتهت مدة الإرسال. قد يظل التدخل ضرورياً.",
                 ),
-                color = Brick,
+                color = BurntOrange,
                 fontWeight = FontWeight.SemiBold,
             )
         }
     } else if (row.own && !row.confirmed && now - row.updated >= 300) {
-        Panel {
+        Panel(containerColor = SoftAmber) {
             note(
                 t(
                     "No confirmed delivery after ${(now - row.updated) / 60} min. Use other safe ways to reach help if available.",
@@ -1235,81 +1400,132 @@ fun RequestDetail(
                 "وقت الطلب يسبق ساعة الهاتف. تحقّق من التاريخ والوقت.",
             )
         )
+
     body?.let { s ->
-        Panel {
+        SectionDivider()
+        MinimalSection(verticalSpacing = 10.dp) {
             section(t("Request details", "تفاصيل الطلب"))
-            note(
-                severities()[s.severity.ordinal] +
-                    " · " +
-                    conditions()[s.condition] +
-                    " · " +
-                    t("${s.people} affected", "${s.people} متضررين")
-            )
-            Text(needs().filterIndexed { i, _ -> s.needs and (1 shl i) != 0 }.joinToString(" · "))
-            if (s.description.isNotBlank()) Text(s.description)
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                StatusPill(
+                    severities()[s.severity.ordinal],
+                    if (s.severity == Severity.CRITICAL) SosRed
+                    else if (s.severity == Severity.HIGH) BurntOrange
+                    else DeepTeal,
+                    if (s.severity == Severity.CRITICAL) SoftSosRed
+                    else if (s.severity == Severity.HIGH) SoftBrick
+                    else PaleGreen,
+                )
+                StatusPill(conditions()[s.condition], DeepTeal, SoftTeal)
+                StatusPill(t("${s.people} affected", "${s.people} متضررين"), DeepTeal, SoftNeutral)
+            }
+            val selectedNeeds = needs().filterIndexed { i, _ -> s.needs and (1 shl i) != 0 }
+            if (selectedNeeds.isNotEmpty()) {
+                Text(
+                    selectedNeeds.joinToString(" · "),
+                    color = DeepTeal,
+                    fontWeight = FontWeight.SemiBold,
+                    fontSize = 15.sp,
+                )
+            }
+            if (s.description.isNotBlank()) Text(s.description, color = DeepTeal, fontSize = 15.sp)
             if (s.landmark.isNotBlank()) note(s.landmark)
             if (s.fix == null) note(t("No coordinates shared", "لم تُشارك إحداثيات"))
             else
                 s.fix.let { f ->
                     if (f != null)
-                        note(
-                            t("Location fix", "الموقع المسجّل") +
-                                " · " +
-                                stamp(f.time) +
-                                "\n${f.lat / 1e6}, ${f.lon / 1e6}  ± ${f.accuracy} m"
-                        )
+                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            note(t("Location fix", "الموقع المسجّل") + " · " + stamp(f.time))
+                            Text(
+                                "${f.lat / 1e6}, ${f.lon / 1e6}  ± ${f.accuracy} m",
+                                color = DeepTeal,
+                                fontWeight = FontWeight.SemiBold,
+                                fontSize = 14.sp,
+                            )
+                        }
                 }
         }
     }
-    section(t("Verified updates", "التحديثات الموثّقة"))
-    if (history.isEmpty())
-        note(t("Waiting for a signed destination update.", "بانتظار تحديث موقّع من الوجهة."))
-    if (
-        responses
-            .filter { !it.authority && it.action >= Action.ACCEPTED.ordinal }
-            .distinctBy { it.signer }
-            .size > 1
-    )
-        note(
-            t(
-                "Multiple teams reported action. Coordination review is pending.",
-                "أبلغت عدة فرق عن تدخل. بانتظار مراجعة التنسيق.",
+
+    SectionDivider()
+    MinimalSection(verticalSpacing = 10.dp) {
+        section(t("Verified updates", "التحديثات الموثّقة"))
+        if (history.isEmpty())
+            note(t("Waiting for a signed destination update.", "بانتظار تحديث موقّع من الوجهة."))
+        if (
+            responses
+                .filter { !it.authority && it.action >= Action.ACCEPTED.ordinal }
+                .distinctBy { it.signer }
+                .size > 1
+        )
+            note(
+                t(
+                    "Multiple teams reported action. Coordination review is pending.",
+                    "أبلغت عدة فرق عن تدخل. بانتظار مراجعة التنسيق.",
+                )
             )
-        )
-    history
-        .sortedWith(
-            compareByDescending<ResponseRow> { it.target == row.event }
-                .thenByDescending { it.authority }
-                .thenBy { it.signer }
-                .thenByDescending { it.sequence }
-        )
-        .forEach {
-            Panel {
-                Text(
-                    actionName(Action.entries[it.action]),
-                    fontWeight = FontWeight.SemiBold,
-                )
-                note(
-                    (if (it.authority) t("Coordination gateway", "بوابة التنسيق")
-                    else t("Field responder · provisional", "مستجيب ميداني · مؤقت")) +
-                        " · " +
-                        stamp(it.time)
-                )
-                if (it.target != row.event) note(t("Earlier revision", "مراجعة سابقة"))
-                it.detail?.let { encrypted ->
-                    val text =
-                        remember(it.id) {
-                            repo.vault.open("response/" + it.id, encrypted).toString(Charsets.UTF_8)
-                        }
-                    if (text.isNotBlank()) Text(if (it.authority) platformDetail(text) else text)
+        history
+            .sortedWith(
+                compareByDescending<ResponseRow> { it.target == row.event }
+                    .thenByDescending { it.authority }
+                    .thenBy { it.signer }
+                    .thenByDescending { it.sequence }
+            )
+            .forEach {
+                Panel {
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            actionName(Action.entries[it.action]),
+                            modifier = Modifier.weight(1f).padding(end = 8.dp),
+                            color = DeepTeal,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 15.sp,
+                        )
+                        StatusPill(
+                            if (it.authority) t("Coordination gateway", "بوابة التنسيق")
+                            else t("Field responder · provisional", "مستجيب ميداني · مؤقت"),
+                            if (it.authority) DeepTeal else BurntOrange,
+                            if (it.authority) PaleGreen else SoftAmber,
+                        )
+                    }
+                    note(stamp(it.time))
+                    if (it.target != row.event) note(t("Earlier revision", "مراجعة سابقة"))
+                    it.detail?.let { encrypted ->
+                        val text =
+                            remember(it.id) {
+                                repo.vault.open("response/" + it.id, encrypted).toString(Charsets.UTF_8)
+                            }
+                        if (text.isNotBlank())
+                            Text(
+                                if (it.authority) platformDetail(text) else text,
+                                color = DeepTeal,
+                                fontSize = 14.sp,
+                            )
+                    }
                 }
             }
-        }
+    }
+
     if (row.own && !canceled) {
-        if (now < row.expires) WideButton(t("Update request", "تحديث الطلب"), onEdit)
-        else WideButton(t("Create a linked request", "إنشاء طلب مرتبط"), onRenew)
-        TextButton({ confirm = true }, enabled = !busy) {
-            Text(t("Request cancellation", "طلب الإلغاء"), color = Brick)
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (now < row.expires) WideButton(t("Update request", "تحديث الطلب"), onEdit)
+            else WideButton(t("Create a linked request", "إنشاء طلب مرتبط"), onRenew)
+            OutlinedButton(
+                onClick = { confirm = true },
+                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+                enabled = !busy,
+                shape = buttonShape,
+                border = BorderStroke(1.dp, BurntOrange.copy(alpha = 0.55f)),
+                colors = ButtonDefaults.outlinedButtonColors(contentColor = BurntOrange),
+            ) {
+                Text(t("Request cancellation", "طلب الإلغاء"), fontWeight = FontWeight.SemiBold)
+            }
         }
     }
     if (!row.own && now < row.expires) {
@@ -1333,6 +1549,8 @@ fun RequestDetail(
                     { outcome = it },
                     Modifier.fillMaxWidth(),
                     label = { Text(t("Intervention outcome", "نتيجة التدخل")) },
+                    shape = fieldShape,
+                    colors = paletteTextFieldColors(),
                 )
             val title =
                 when (action) {
@@ -1363,37 +1581,58 @@ fun RequestDetail(
         }
     }
     if (row.own) {
-        OutlinedButton({ showRevisions = !showRevisions }, Modifier.fillMaxWidth()) {
-            Text(t("Revision history", "سجل المراجعات"))
+        OutlinedButton(
+            onClick = { showRevisions = !showRevisions },
+            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+            shape = buttonShape,
+            border = BorderStroke(1.dp, ControlOutline),
+            colors = ButtonDefaults.outlinedButtonColors(contentColor = DeepTeal),
+        ) {
+            Text(t("Revision history", "سجل المراجعات"), fontWeight = FontWeight.SemiBold)
         }
         if (showRevisions)
-            revisions.forEach { r ->
-                note(
-                    "#${r.revision} · " +
-                        when (r.kind) {
-                            Kind.CREATE.ordinal -> t("Created", "أُنشئ")
-                            Kind.UPDATE.ordinal -> t("Updated", "حُدّث")
-                            else -> t("Cancellation requested", "طُلب الإلغاء")
-                        } +
-                        " · " +
-                        stamp(r.created)
-                )
+            MinimalSection(verticalSpacing = 6.dp) {
+                revisions.forEach { r ->
+                    note(
+                        "#${r.revision} · " +
+                            when (r.kind) {
+                                Kind.CREATE.ordinal -> t("Created", "أُنشئ")
+                                Kind.UPDATE.ordinal -> t("Updated", "حُدّث")
+                                else -> t("Cancellation requested", "طُلب الإلغاء")
+                            } +
+                            " · " +
+                            stamp(r.created)
+                    )
+                }
             }
         if (now >= row.expires)
             TextButton({ erase = true }) {
-                Text(t("Delete local history", "حذف السجل المحلي"), color = Brick)
+                Text(
+                    t("Delete local history", "حذف السجل المحلي"),
+                    color = BurntOrange,
+                    fontWeight = FontWeight.SemiBold,
+                )
             }
     }
     if (erase)
         AlertDialog(
             onDismissRequest = { erase = false },
-            title = { Text(t("Delete local history?", "حذف السجل المحلي؟")) },
+            containerColor = CardBg,
+            shape = RoundedCornerShape(20.dp),
+            title = {
+                Text(
+                    t("Delete local history?", "حذف السجل المحلي؟"),
+                    color = DeepTeal,
+                    fontWeight = FontWeight.Bold,
+                )
+            },
             text = {
                 Text(
                     t(
                         "This erases this phone’s copy and ownership keys permanently. Other recipients may still have copies.",
                         "تُحذف نسخة الهاتف ومفاتيح الملكية نهائياً. قد تبقى لدى المستلمين نسخ أخرى.",
-                    )
+                    ),
+                    color = Muted,
                 )
             },
             confirmButton = {
@@ -1405,10 +1644,14 @@ fun RequestDetail(
                             .onFailure { failed = true }
                     }
                 }) {
-                    Text(t("Delete", "حذف"))
+                    Text(t("Delete", "حذف"), color = BurntOrange, fontWeight = FontWeight.Bold)
                 }
             },
-            dismissButton = { TextButton({ erase = false }) { Text(t("Keep", "احتفاظ")) } },
+            dismissButton = {
+                TextButton({ erase = false }) {
+                    Text(t("Keep", "احتفاظ"), color = DeepTeal, fontWeight = FontWeight.SemiBold)
+                }
+            },
         )
     if (failed)
         Text(
@@ -1416,18 +1659,28 @@ fun RequestDetail(
                 "Could not save this action. Review the current revision and try again.",
                 "تعذّر حفظ الإجراء. راجع النسخة الحالية وأعد المحاولة.",
             ),
-            color = Brick,
+            color = BurntOrange,
+            fontWeight = FontWeight.Medium,
         )
     if (confirm)
         AlertDialog(
             onDismissRequest = { confirm = false },
-            title = { Text(t("Request cancellation?", "هل تطلب الإلغاء؟")) },
+            containerColor = CardBg,
+            shape = RoundedCornerShape(20.dp),
+            title = {
+                Text(
+                    t("Request cancellation?", "هل تطلب الإلغاء؟"),
+                    color = DeepTeal,
+                    fontWeight = FontWeight.Bold,
+                )
+            },
             text = {
                 Text(
                     t(
                         "Responders must reassess any work already underway. Cancellation cannot recall a message already read.",
                         "على المستجيبين إعادة تقييم أي تدخل قائم. لا يمكن سحب رسالة قُرئت بالفعل.",
-                    )
+                    ),
+                    color = Muted,
                 )
             },
             confirmButton = {
@@ -1453,11 +1706,17 @@ fun RequestDetail(
                         }
                     }
                 }) {
-                    Text(t("Request cancellation", "طلب الإلغاء"))
+                    Text(
+                        t("Request cancellation", "طلب الإلغاء"),
+                        color = BurntOrange,
+                        fontWeight = FontWeight.Bold,
+                    )
                 }
             },
             dismissButton = {
-                TextButton({ confirm = false }) { Text(t("Keep request", "الاحتفاظ بالطلب")) }
+                TextButton({ confirm = false }) {
+                    Text(t("Keep request", "الاحتفاظ بالطلب"), color = DeepTeal, fontWeight = FontWeight.SemiBold)
+                }
             },
         )
 }
