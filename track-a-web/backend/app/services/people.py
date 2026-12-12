@@ -269,13 +269,15 @@ def transition(db: Session, p: Principal, task_id: uuid.UUID, data: TaskTransiti
     return task
 
 
-def my_tasks(db: Session, p: Principal) -> list[dict[str, Any]]:
+def own_task_query(p: Principal):
     if p.volunteer_id is None:
         raise AppError(403, "forbidden", "volunteer access required")
-    tasks = db.execute(
-        select(Task).where(Task.assignee_id == p.volunteer_id).order_by(
-            Task.state.in_(ACTIVE_TASK_STATES).desc(), Task.created_at.desc())
-    ).scalars().all()
+    return select(Task).where(Task.assignee_id == p.volunteer_id)
+
+
+def my_tasks(db: Session, p: Principal) -> list[dict[str, Any]]:
+    tasks = db.scalars(own_task_query(p).order_by(
+        Task.state.in_(ACTIVE_TASK_STATES).desc(), Task.created_at.desc())).all()
     from ..models import Item, FieldCustody, Reservation
 
     items = {i.id: i for i in db.execute(select(Item)).scalars()}

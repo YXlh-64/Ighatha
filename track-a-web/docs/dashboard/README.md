@@ -35,7 +35,7 @@ A household can describe several needs in one message. A coordinator must see th
 | Application | Python 3.12, FastAPI, Pydantic v2, SQLAlchemy 2 and Alembic | One typed API, shared validation, transactional writes and versioned migrations. |
 | Storage | Self-hosted PostgreSQL with a persistent volume | Foreign keys, locks and constraints keep assignments and stock consistent under retries. |
 | Allocation | `scipy.optimize.milp` using the bundled HiGHS solver | Solve integer allocation inside the Python backend on CPU. No API key or network call. |
-| Request interpretation | A small `httpx` chat-completions adapter with manual, AI Grid and local modes | The deployment can change without changing the database, UI or solver. |
+| Request interpretation | A small `httpx` chat-completions adapter with manual, hosted and local modes | The deployment can change without changing the database, UI or solver. |
 | Runtime | Docker Compose with `app` and `db`, plus an optional local inference profile | The two core containers can run on a laptop or private LAN after the build. |
 
 ```mermaid
@@ -48,13 +48,13 @@ flowchart TD
     Cases --> DB[("PostgreSQL")]
     Cases --> Solver["Local HiGHS solver"]
     API --> Preview["Optional text preview"]
-    Preview --> Cloud["AI Grid for mock tests"]
+    Preview --> Cloud["Configured endpoint for model checks"]
     Preview --> Local["Self-hosted llama.cpp"]
 ```
 
 **Runtime boundary.** The browser calls its own origin only. Serve fonts, scripts, icons, styles, translation files and any API documentation assets locally. Use local accounts and a database of areas, landmarks and warehouse coverage. Avoid remote map tiles, geocoding, routing, hosted authentication, cloud storage, analytics, external fonts, remote error reporting and inference SDK defaults. Use an area list for the MVP. A coordinator can enter costs and reachability without a maps provider.
 
-Package installation, image builds and obtaining local model weights can require an initial download. Once built, core use needs only connectivity to the team's server. Test with outbound internet blocked and local networking intact. An explicitly enabled AI Grid preview is the sole allowed external application call. Never send a mesh payload, stock table, assignment list or beneficiary history to a model.
+Package installation, image builds and obtaining local model weights can require an initial download. Once built, core use needs only connectivity to the team's server. Test with outbound internet blocked and local networking intact. The backend can call a configured model for signed-in chat or an enabled intake preview. Never send a mesh payload, stock table, assignment list or beneficiary history to a model.
 
 In a new repository, place FastAPI routes, domain services, database models and adapters under `backend/app/`. Put Alembic migrations and backend tests in `backend/`, React features in `web/src/`, and shared synthetic fixtures in `protocol/fixtures/`. Keep the Compose file and demo launcher at the repository root and under `scripts/` respectively. Use the existing directory layout when available.
 
@@ -179,34 +179,8 @@ Enforce organization, role and object permissions on the server. Grant cross-ass
 
 ## 7. Language model integration
 
-**Use `Qwen/Qwen3.8-27B` on AI Grid Algeria for the initial test.** AI Grid describes this text model as suitable for structured analysis. Its catalogue includes seven models. This is an engineering choice pending evaluation on representative Algerian phrasing.
+Configure the model through the server-only `OPENAI_BASE_URL`, `OPENAI_MODEL` and `OPENAI_API_KEY` variables. The base URL includes the API version expected by the chosen endpoint. Local mode uses `LOCAL_LLM_BASE_URL` and `LOCAL_LLM_MODEL`. The backend posts to `/chat/completions` and enforces request deadlines and strict tool schemas. The hosted public intake preview requires `APP_MODE=provider-check`. The signed-in chat uses free-form messages when the assistant is enabled.
 
-| AI Grid entry | Fit for this task |
-|---|---|
-| `Qwen/Qwen3.8-27B` | Selected for extracting several named needs and quantities into a short structured response. |
-| `meta-models/Muse-Glimmer-30B`, `google/gemma-4-31B` | General chat candidates for a later comparison if the first model struggles. |
-| `Qwen3-30B-A3B-Thinking` | Extended reasoning is unnecessary for this bounded extraction task. |
-| `zai-org/GLM-OCR`, `deepseek-ocr`, `Alibaba-NLP/gte-Qwen2-7B-instruct` | Two OCR models and one embedding model. These serve different input or output types. |
-
-### Configuration Claude must implement
-
-Provide this **server-only** template as `.env.example`. The demo launcher generates database and session secrets separately. With the default demo settings, the only external credential the developer supplies is `AIGRID_API_KEY` in the repository's local `.env`. Exclude that file from Git and image build contexts. Pass the key exclusively to the running `app` backend, never through a `VITE_` variable.
-
-```dotenv
-APP_MODE=provider-check
-LLM_MODE=auto
-AIGRID_API_KEY=
-AIGRID_BASE_URL=https://app.ai-grid.io/v1
-AIGRID_MODEL=Qwen/Qwen3.8-27B
-LOCAL_LLM_BASE_URL=http://llm:8080/v1
-LOCAL_LLM_MODEL=relief-local
-LLM_TIMEOUT_SECONDS=10
-```
-
-- `auto` enables AI Grid for an explicit preview only when `APP_MODE=provider-check` and a key exists. Otherwise use manual entry. `off` forces manual entry. `aigrid` is an explicit synthetic-test mode requiring a separate provider check. `local` uses the configured private server exclusively. No provider failover or hidden external calls.
-- Read the base URL and exact case-sensitive deployed model ID from the AI Grid instance's **How to use** panel if they differ from the public defaults. Keep all credentials out of prompts, Git, images, browser bundles, logs, screenshots and chat. The backend reads them at runtime. Never ask the developer to paste a key into Claude Code.
-- Implement `interpret(text) -> PreviewResult` with a shared schema validator. In AI Grid mode send `POST {AIGRID_BASE_URL}/chat/completions` with bearer authentication and JSON fields `model`, `messages` and `stream=false`. Use a system instruction and a separate user message containing only the synthetic request text. Read `choices[0].message.content`. The OpenAI-compatible format is an HTTP convention. No additional account is needed.
-- Pin the destination to trusted server configuration, disable redirects and set a hard end-to-end deadline. Never propagate the AI Grid authorization header to a local host. Inference failure, missing credentials, quota errors, invalid JSON or timeout must leave the original text editable with **Send as written** available. Expose a safe error category to the developer. Avoid automatic paid retries.
 - Later, provision `Qwen/Qwen2.5-7B-Instruct-GGUF` as one self-hosted candidate. Mount the weights locally, run `llama-server` under an optional internal Compose service named `llm`, and set `LLM_MODE=local`. Example command inside that container follows. For a native backend on the same machine, bind the model to loopback and use `http://127.0.0.1:8080/v1` instead. Benchmark the local model separately.
 
 ```sh
@@ -310,7 +284,7 @@ Use pytest against a disposable PostgreSQL database, a deterministic fake model 
 | Inventory and reporting | The 10/6/4 example in Section 5 reconciles. Repeated relays and multiple delivery rows never inflate incident or household counts. |
 | Language adapter | Malformed output, a timeout, missing credentials, unrelated instructions in a report or a response arriving after an edit cannot create an operational record. The original text can still be submitted. |
 | Browser | Verify mobile and desktop RTL, mixed text and IDs, empty states, failed submissions, retry, reservation, volunteer outcome and dashboard refresh. |
-| Local-mode isolation | A local test endpoint receives the expected schema. With that endpoint down, manual submission works and there is zero traffic to AI Grid. |
+| Local-mode isolation | A local test endpoint receives the expected schema. With that endpoint down, manual submission works and there is zero traffic to a hosted endpoint. |
 
 **Solver regression set** — Compare against exhaustive enumeration of small integer allocations using the objective tuple in Section 8. Assert no negative stock, over-allocation, use of forbidden routes or invented quantities. For each row use one item and equal priorities unless specified.
 
@@ -362,7 +336,6 @@ Run the last command only when the developer explicitly enables a live model che
 This brief is self-contained. The team's Connected Relief challenge, pages 3–9, and SRS v1.1, especially Sections 7–11, supply the project context. Consult the following primary references when implementing.
 
 - [Claude Code engineering workflow and verification](https://code.claude.com/docs/en/best-practices)
-- [AI Grid Algeria model catalogue](https://platform.ai-grid.io/docs/models) · [Selected deployment guide](https://platform.ai-grid.io/docs/models/qwen-qwen3-8-27b) · [API quickstart](https://platform.ai-grid.io/docs)
 - [SciPy integer optimization and status codes](https://docs.scipy.org/doc/scipy/reference/generated/scipy.optimize.milp.html) · [HiGHS](https://highs.dev/)
 - [PostgreSQL row locks and transaction ordering](https://www.postgresql.org/docs/current/explicit-locking.html)
 - [OWASP session management](https://cheatsheetseries.owasp.org/cheatsheets/Session_Management_Cheat_Sheet.html) · [Password storage](https://cheatsheetseries.owasp.org/cheatsheets/Password_Storage_Cheat_Sheet.html)

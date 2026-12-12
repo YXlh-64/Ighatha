@@ -1,9 +1,9 @@
 """Optional request interpretation: `interpret(text) -> PreviewResult`.
 
-Modes (LLM_MODE): off | auto | aigrid | local. No provider failover and no hidden calls.
-- auto:   AI Grid only when APP_MODE=provider-check and AIGRID_API_KEY is set; otherwise manual entry.
-- aigrid: explicit synthetic-test mode; requires APP_MODE=provider-check and a key.
-- local:  the configured private OpenAI-compatible server (llama.cpp); never sends AI Grid auth.
+Modes (LLM_MODE): off | auto | openai | local. No provider failover and no hidden calls.
+- auto:   the configured provider only when APP_MODE=provider-check and OPENAI_API_KEY is set; otherwise manual entry.
+- openai: explicit synthetic-test mode; requires APP_MODE=provider-check and a key.
+- local:  the configured private OpenAI-compatible server (llama.cpp); never sends the configured provider auth.
 Every failure (missing key, quota, timeout, invalid JSON) returns status="manual" with a safe
 category, leaving the original text editable and "Send as written" available. Zero DB writes.
 """
@@ -109,23 +109,23 @@ class Endpoint:
     provider: str
     url: str
     model: str
-    api_key: str | None  # only ever set for AI Grid
+    api_key: str | None
 
 
-def resolve_endpoint(s: Settings) -> Endpoint | str:
+def resolve_endpoint(s: Settings, *, assistant: bool = False) -> Endpoint | str:
     """Return the single endpoint allowed by configuration, or a manual reason."""
     mode = s.llm_mode
     if mode == "off":
         return "disabled"
-    if mode in ("auto", "aigrid"):
-        if s.app_mode != "provider-check":
-            return "provider_disabled" if mode == "aigrid" else "disabled"
-        if not s.aigrid_api_key:
+    if mode in ("auto", "openai"):
+        if not assistant and s.app_mode != "provider-check":
+            return "provider_disabled" if mode == "openai" else "disabled"
+        if not s.openai_api_key:
             return "no_credentials"
-        base = s.aigrid_base_url.rstrip("/")
-        if not base.startswith("https://"):
+        base = s.openai_base_url.rstrip("/")
+        if not base.startswith("https://") or not s.openai_model:
             return "disabled"
-        return Endpoint("aigrid", f"{base}/chat/completions", s.aigrid_model, s.aigrid_api_key)
+        return Endpoint("openai", f"{base}/chat/completions", s.openai_model, s.openai_api_key)
     if mode == "local":
         base = s.local_llm_base_url.rstrip("/")
         if not base.startswith(("http://", "https://")):
@@ -161,7 +161,7 @@ def keep_verbatim(text: str, ex: Extraction) -> tuple[Extraction, int]:
 
 def build_request(ep: Endpoint, text: str) -> tuple[dict, dict]:
     headers = {"Content-Type": "application/json", "Accept": "application/json"}
-    if ep.provider == "aigrid" and ep.api_key:
+    if ep.api_key:
         headers["Authorization"] = f"Bearer {ep.api_key}"
     body = {
         "model": ep.model,

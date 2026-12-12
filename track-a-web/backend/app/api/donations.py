@@ -5,7 +5,7 @@ from uuid import UUID
 
 from fastapi import APIRouter, Depends, Query
 from pydantic import AwareDatetime, Field
-from sqlalchemy import func, or_, select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from ..db import get_db
@@ -21,6 +21,7 @@ from ..models import (
     utcnow,
 )
 from ..schemas import LotIn, Strict
+from ..services.donation_reads import donation_scope, lines
 from ..services.auth import Principal
 from ..services.common import audit, bump, check_version
 from ..services.inventory import create_lot
@@ -146,18 +147,10 @@ def submit(
         return once(db, p, key, "donation.submit", data.model_dump(mode="json"), apply)
 
 
-def lines(db, row):
-    return db.execute(
-        select(DonationItem, Item)
-        .join(Item, Item.id == DonationItem.item_id)
-        .where(DonationItem.donation_id == row.id)
-        .order_by(DonationItem.id)
-    ).all()
-
-
 @router.get("")
 def offers(
     view: Literal["mine", "incoming"] = "mine",
+    record_id: UUID | None = None,
     org_id: UUID | None = None,
     warehouse_id: UUID | None = None,
     queue: Literal["review", "inspection"] | None = None,
@@ -166,21 +159,9 @@ def offers(
     p: Principal = Depends(principal),
     db: Session = Depends(get_db),
 ):
-    scope = (
-        Donation.donor_id == p.user_id
-        if view == "mine"
-        else or_(
-            Donation.org_id.in_(p.coordinator_orgs),
-            Donation.warehouse_id.in_(p.warehouse_ids),
-        )
-    )
-    if org_id:
-        scope = scope & (Donation.org_id == org_id)
-    if warehouse_id:
-        scope = scope & (Donation.warehouse_id == warehouse_id)
-    if queue:
-        states = ("SUBMITTED", "UNDER_REVIEW") if queue == "review" else ("RECEIVED", "PARTIALLY_RECEIVED")
-        scope = scope & Donation.status.in_(states)
+    scope = donation_scope(p, view, org_id, warehouse_id, queue)
+    if record_id:
+        scope = scope & (Donation.id == record_id)
     rows = db.scalars(
         select(Donation)
         .where(scope)

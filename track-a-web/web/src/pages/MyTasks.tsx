@@ -4,17 +4,25 @@ import { Empty, ErrorBox, Field, Flag, Id, Loading, SeverityBadge, useAreaName, 
 import { useI18n } from '../i18n'
 import type { Area, MyTask } from '../types'
 
+import type { WorkflowDraft } from '../assistant/types'
+
+function localTime(value:string|null|undefined) {
+  if (!value) return ''
+  const date=new Date(value)
+  return new Date(date.getTime()-date.getTimezoneOffset()*60000).toISOString().slice(0,16)
+}
+
 type MissionView = 'field' | 'emergency' | 'personal'
 const emergencySkills=['first_aid','rescue','medical']
 const activeStates=['assigned','accepted','in_progress','reassign_requested']
 
-export default function MyTasks({pending=false,view='personal'}:{pending?:boolean;view?:MissionView}) {
+export default function MyTasks({pending=false,view='personal',draft,clearDraft}:{pending?:boolean;view?:MissionView;draft:WorkflowDraft|null;clearDraft:()=>void}) {
   const { t,lang } = useI18n()
   const tasks = useLoad((s) => pending?Promise.resolve([]):api.get<MyTask[]>('/tasks', undefined, s), [pending], 10000)
   const areas = useLoad(s=>api.get<Area[]>('/areas',undefined,s),[])
-  const me = useLoad((s) => pending && view==='field'?Promise.resolve(null):api.get<{ id: string; available: boolean; version: number; skills:{skill:string;verified:boolean}[]; contact:string|null; experience:string|null; area_id:string|null; available_until:string|null }>('/volunteers/me', undefined, s), [])
+  const me = useLoad((s) => pending && view==='field'?Promise.resolve(null):api.get<{ id: string; available: boolean; version: number; skills:{skill:string;verified:boolean}[]; contact:string|null; experience:string|null; area_id:string|null; available_from:string|null; available_until:string|null }>('/volunteers/me', undefined, s), [])
   const [err, setErr] = useState<unknown>(null)
-  const [credential,setCredential]=useState(''), [lat,setLat]=useState(''), [lon,setLon]=useState(''), [skill,setSkill]=useState('first_aid')
+  const [credential,setCredential]=useState(''), [lat,setLat]=useState(''), [lon,setLon]=useState(''), [skill,setSkill]=useState(draft?.skill??'first_aid')
   const [profileBusy,setProfileBusy]=useState(false), [notice,setNotice]=useState('')
   async function update(fn:()=>Promise<unknown>) {
     setProfileBusy(true);setErr(null);setNotice('')
@@ -61,16 +69,27 @@ export default function MyTasks({pending=false,view='personal'}:{pending?:boolea
         </div>
       </header>
       {view==='field' && pending && <p className="muted">{t('space.noPermissions')}</p>}
-      {me.data && view==='personal' && <details id="profile" className="card" open={pending || undefined}><summary>{t('vol.profile')}</summary>
+      {me.data && view==='personal' && <details id="profile" className="card" open={pending || !!draft || undefined}><summary>{t('vol.profile')}</summary>
         <div className="row">{me.data.skills.map(row=><span className={'chip '+(row.verified?'ok':'')} key={row.skill}>
           {t('skill.'+row.skill,row.skill)} · {t(row.verified?'space.verify':'space.inReview')}</span>)}</div>
-        <form onSubmit={e=>{e.preventDefault();const f=new FormData(e.currentTarget);void update(()=>api.patch('/volunteers/me',{expected_version:me.data!.version,
-          contact:f.get('contact'),experience:f.get('experience'),area_id:f.get('area')||null,
-          available_until:f.get('until')?new Date(String(f.get('until'))).toISOString():null}))}}>
-          <Field label={t('vol.contact')}><input name="contact" maxLength={160} defaultValue={me.data.contact??''}/></Field>
-          <Field label={t('vol.experience')}><input name="experience" maxLength={300} defaultValue={me.data.experience??''}/></Field>
+        <form onSubmit={e=>{e.preventDefault();const f=new FormData(e.currentTarget);void update(async()=>{
+          const body=draft?.kind==='availability' ? {
+            available:f.get('available')==='true', available_from:f.get('from')?new Date(String(f.get('from'))).toISOString():null,
+            available_until:f.get('until')?new Date(String(f.get('until'))).toISOString():null,
+          } : {contact:f.get('contact'),experience:f.get('experience'),area_id:f.get('area')||null,
+            available_until:f.get('until')?new Date(String(f.get('until'))).toISOString():null}
+          await api.patch('/volunteers/me',{expected_version:me.data!.version,...body})
+          if(draft?.kind==='availability') clearDraft()
+        })}}>
+          {draft?.kind==='availability' && <>
+            <Field label={t('tasks.available')}><select required name="available" defaultValue={String(draft.available??me.data.available)}>
+              <option value="true">{t('assistant.available')}</option><option value="false">{t('assistant.unavailableForWork')}</option></select></Field>
+            <Field label={t('assistant.from')}><input type="datetime-local" name="from" defaultValue={localTime(draft.available_from??me.data.available_from)}/></Field>
+          </>}
+          {draft?.kind!=='availability' && <><Field label={t('vol.contact')}><input name="contact" maxLength={160} defaultValue={me.data.contact??''}/></Field>
+          <Field label={t('vol.experience')}><input name="experience" maxLength={300} defaultValue={draft?.experience??me.data.experience??''}/></Field>
           <Field label={t('req.area')}><select name="area" defaultValue={me.data.area_id??''}><option value="">—</option>
-            {areas.data?.map(a=><option value={a.id} key={a.id}>{lang==='ar'?a.name_ar:a.name}</option>)}</select></Field><Field label={t('vol.until')}><input type="datetime-local" name="until" defaultValue={me.data.available_until?new Date(new Date(me.data.available_until).getTime()-new Date(me.data.available_until).getTimezoneOffset()*60000).toISOString().slice(0,16):''}/></Field>
+            {areas.data?.map(a=><option value={a.id} key={a.id}>{lang==='ar'?a.name_ar:a.name}</option>)}</select></Field></>}<Field label={t('vol.until')}><input type="datetime-local" name="until" defaultValue={localTime(draft?.available_until??me.data.available_until)}/></Field>
           <button disabled={profileBusy}>{t('common.save')}</button></form>
         <form onSubmit={e=>{e.preventDefault();void update(()=>api.post(`/volunteers/me/skills/${skill}`,credential?{qualification_ref:credential}:{}))}}>
           <Field label={t('res.skills')}><select value={skill} onChange={e=>setSkill(e.target.value)}>{['first_aid','medical','delivery','driving','assessment','repair','childcare','rescue'].map(k=><option key={k} value={k}>{t('skill.'+k,k)}</option>)}</select></Field>
@@ -88,22 +107,22 @@ export default function MyTasks({pending=false,view='personal'}:{pending?:boolea
       {!pending && tasks.data && !active.length && <Empty text={t('space.noActive')} />}
       <div className="cards">
         {!tasks.error && active.map((task) => (
-          <TaskCard key={task.id} task={task} onDone={tasks.reload} />
+          <TaskCard key={task.id} task={task} initialOutcome={draft?.mission_id===task.id?draft.evidence:undefined} onDone={()=>{tasks.reload();if(draft?.kind==="report")clearDraft()}} />
         ))}
       </div>
       {!pending && !tasks.error && <details id="history" className="card"><summary>{t('space.history')} · {history.length}</summary>
         {!history.length && <Empty text={t('tasks.empty')}/>}
-        {history.map(task=><TaskCard key={task.id} task={task} onDone={tasks.reload}/>)}
+        {history.map(task=><TaskCard key={task.id} task={task} initialOutcome={draft?.mission_id===task.id?draft.evidence:undefined} onDone={()=>{tasks.reload();if(draft?.kind==="report")clearDraft()}}/>)}
       </details>}
     </section>
   )
 }
 
-function TaskCard({ task, onDone }: { task: MyTask; onDone: () => void }) {
+function TaskCard({ task, onDone, initialOutcome }: { task: MyTask; onDone: () => void; initialOutcome?:string }) {
   const { t,fmtTime } = useI18n()
   const areaName = useAreaName()
   const [reason, setReason] = useState('')
-  const [outcome, setOutcome] = useState('')
+  const [outcome, setOutcome] = useState(initialOutcome??'')
   const [qty, setQty] = useState<Record<string, string>>({})
   // One idempotency key per pending delivery attempt; kept across retries until it succeeds.
   const [keys, setKeys] = useState<Record<string, string>>({})
@@ -169,7 +188,7 @@ function TaskCard({ task, onDone }: { task: MyTask; onDone: () => void }) {
   }
 
   return (
-    <article className={`card inner task ${active ? '' : 'inactive'}`}>
+    <article id={'mission-'+task.id} className={`card inner task ${active ? '' : 'inactive'}`}>
       <header className="row spread">
         <h2>
           <Id>{task.incident.public_ref}</Id>

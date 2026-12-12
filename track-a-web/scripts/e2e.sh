@@ -1,5 +1,5 @@
 #!/usr/bin/env sh
-# Browser test against a disposable stack (project relief-e2e, port 8001, model off).
+# Browser test against a disposable stack (project relief-e2e, port 8001, provider disconnected).
 # Usage: sh scripts/e2e.sh            (from track-a-web/; needs Docker and Node)
 set -e
 cd "$(dirname "$0")/.."

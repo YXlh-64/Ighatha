@@ -2,7 +2,7 @@
 
   python -m app.check_extraction --live --synthetic-only
 
-Uses the configured LLM_MODE (aigrid or local). Sends only the synthetic texts below. Reports
+Uses the configured LLM_MODE (openai or local). Sends only the synthetic texts below. Reports
 valid-JSON rate, correct active needs, quantity errors, unexpected additions, manual fallbacks
 and latency. Without --live it refuses to make any network call.
 """
@@ -94,7 +94,7 @@ def main() -> int:
         return 2
     if isinstance(ep, str):
         print(json.dumps({"provider": None, "status": "not_run", "reason": ep,
-                          "hint": "Set AIGRID_API_KEY in .env (LLM_MODE=auto/aigrid, APP_MODE=provider-check) "
+                          "hint": "Set OPENAI_API_KEY in .env (LLM_MODE=auto/openai, APP_MODE=provider-check) "
                                   "or LLM_MODE=local, then recreate the app container."}, indent=2))
         return 3
     rows = [score(c, interpret(c["text"])) for c in CASES]

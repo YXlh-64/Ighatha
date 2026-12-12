@@ -64,7 +64,7 @@ def main() -> None:
     if s.migrate_on_start:
         migrate(s.migration_url)
         log.info("migrations applied")
-    if s.app_mode in ("local", "browser-test"):
+    if s.local_seed_enabled or s.app_mode == "browser-test":
         from .db import transaction
         from .local_data import seed_local
 

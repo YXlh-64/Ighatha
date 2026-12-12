@@ -56,14 +56,17 @@ def transfer_view(row):
     }
 
 
-def transfers(db, p):
+def transfer_query(p):
     p.require_stock()
     sites = select(Warehouse.id).where(Warehouse.id.in_(p.warehouse_ids))
+    return select(Transfer).where(or_(Transfer.source_wh.in_(sites), Transfer.destination_wh.in_(sites)))
+
+
+def transfers(db, p):
     return [
         transfer_view(t)
         for t in db.scalars(
-            select(Transfer)
-            .where(or_(Transfer.source_wh.in_(sites), Transfer.destination_wh.in_(sites)))
+            transfer_query(p)
             .order_by(Transfer.created_at.desc(), Transfer.id)
             .limit(100)
         )
@@ -406,3 +409,17 @@ def reverse_delivery(db, p, delivery_id, data, key):
     return once(
         db, p, key, "delivery.correct", {"id": str(delivery_id), **data.model_dump(mode="json")}, apply
     )
+
+
+def transfer_sites(db, p):
+    p.require_stock()
+    return [
+        {"id": w.id, "name": w.name, "managed": w.id in p.warehouse_ids}
+        for w in db.scalars(
+            select(Warehouse)
+            .join(Organization)
+            .where(Organization.approved.is_(True))
+            .order_by(Warehouse.name)
+            .limit(100)
+        )
+    ]

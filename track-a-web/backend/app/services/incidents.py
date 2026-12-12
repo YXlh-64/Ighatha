@@ -296,8 +296,10 @@ def list_incidents(
         q = q.where(Incident.arrived_at <= now - timedelta(minutes=min_age_minutes))
     if needs_review is not None:
         q = q.where(Incident.needs_review.is_(needs_review))
-    if view == "unassigned_urgent":
-        q = q.where(open_state, urgent, ~active_primary)
+    if view in ("unassigned_urgent", "all_urgent", "assigned_urgent"):
+        q = q.where(open_state, urgent)
+        if view != "all_urgent":
+            q = q.where(active_primary if view == "assigned_urgent" else ~active_primary)
     elif view == "partially_met":
         delivered = (
             select(Delivery.need_id, func.sum(Delivery.quantity).label("d"))

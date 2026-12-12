@@ -4,22 +4,24 @@ import { Empty, ErrorBox, Field, Loading, useLoad } from '../components'
 import { useI18n } from '../i18n'
 import type { Item, WarehouseRow } from '../types'
 
+import type { WorkflowDraft } from '../assistant/types'
+
 interface Site {id:string;name:string;managed:boolean}
 interface Transfer {id:string;state:string;source_wh:string;destination_wh:string;item_id:string;requested:number;approved:number;received:number;in_transit:number;version:number}
 
-export default function Transfers({org}:{org:string}) {
+export default function Transfers({org,site,draft,clearDraft}:{org:string;site:string;draft:WorkflowDraft|null;clearDraft:()=>void}) {
   const {t, lang, fmtNum}=useI18n()
   const sites=useLoad(s=>api.get<Site[]>('/transfer-sites',undefined,s),[])
   const items=useLoad(s=>api.get<Item[]>('/items',undefined,s),[])
   const stock=useLoad(s=>api.get<WarehouseRow[]>('/warehouses',undefined,s),[])
   const rows=useLoad(s=>api.get<Transfer[]>('/transfers',undefined,s),[],10000)
-  const [src,setSrc]=useState(''),[dst,setDst]=useState(''),[sku,setSku]=useState('')
-  const [qty,setQty]=useState('1'),[amount,setAmount]=useState('1'),[batch,setBatch]=useState('')
+  const [src,setSrc]=useState(draft?.source??''),[dst,setDst]=useState(draft?.destination??''),[sku,setSku]=useState(draft?.item_id??'')
+  const [qty,setQty]=useState(draft?String(draft.quantity??''):'1'),[amount,setAmount]=useState('1'),[batch,setBatch]=useState('')
   const [selected,setSelected]=useState(''),[reason,setReason]=useState(''),[busy,setBusy]=useState(false)
   const [error,setError]=useState<unknown>()
   const retry=useRef({body:'',key:''})
   const localSites=stock.data?.filter(w=>!org||w.org_id===org).map(w=>w.id)??[]
-  const filtered=rows.data?.filter(r=>!org||localSites.includes(r.source_wh)||localSites.includes(r.destination_wh))
+  const filtered=rows.data?.filter(r=>(!org||localSites.includes(r.source_wh)||localSites.includes(r.destination_wh)) && (!site||[r.source_wh,r.destination_wh].includes(site)))
   const sel=filtered?.find(r=>r.id===selected)
   const name=(id:string)=>sites.data?.find(s=>s.id===id)?.name
   const label=(id:string)=>{const i=items.data?.find(i=>i.id===id);return i && (lang==='ar'?i.name_ar:i.name)}
@@ -29,7 +31,7 @@ export default function Transfers({org}:{org:string}) {
     if(retry.current.body!==signature) retry.current={body:signature,key:newId()}
     setBusy(true); setError(null)
     try { const result=await api.post<Transfer>(path,body,{idempotencyKey:retry.current.key})
-      retry.current={body:'',key:''};setSelected(result.id);rows.reload();stock.reload()
+      retry.current={body:'',key:''};setSelected(result.id);rows.reload();stock.reload();if(draft && path==='/transfers') clearDraft()
     } catch(e){setError(e)} finally{setBusy(false)}
   }
   function action(step:string,extra:object={}) {
@@ -37,7 +39,7 @@ export default function Transfers({org}:{org:string}) {
       void post(`/transfers/${sel.id}/${step}`,{expected_version:sel.version,...extra})
   }
   return <section><h1>{t('tr.title')}</h1><ErrorBox error={error||sites.error||items.error||stock.error||rows.error} onRetry={rows.reload}/>
-    <div className="cols"><form className="card" onSubmit={e=>{e.preventDefault();void post('/transfers',{source_wh:src,destination_wh:dst,item_id:sku,quantity:Number(qty)})}}>
+    <div className="cols"><form id="proposal" className="card" onSubmit={e=>{e.preventDefault();void post('/transfers',{source_wh:src,destination_wh:dst,item_id:sku,quantity:Number(qty)})}}>
       <h2>{t('tr.new')}</h2>
       <Field label={t('tr.from')}><select required value={src} onChange={e=>setSrc(e.target.value)}><option value="">—</option>{sites.data?.map(s=><option value={s.id} key={s.id}>{s.name}</option>)}</select></Field>
       <Field label={t('tr.to')}><select required value={dst} onChange={e=>setDst(e.target.value)}><option value="">—</option>{sites.data?.filter(s=>s.id!==src&&(s.managed||sites.data?.find(w=>w.id===src)?.managed)).map(s=><option value={s.id} key={s.id}>{s.name}</option>)}</select></Field>

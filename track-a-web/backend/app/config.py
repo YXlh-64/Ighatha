@@ -29,12 +29,17 @@ class Settings:
     local_password: str = field(default_factory=lambda: _env("WABEL_PASSWORD"))
     static_dir: str = field(default_factory=lambda: _env("STATIC_DIR", "/app/static"))
 
+    assistant_enabled: bool = field(default_factory=lambda: _env("ASSISTANT_ENABLED", "false").lower() == "true")
+    assistant_tool_mode: str = field(default_factory=lambda: _env("ASSISTANT_TOOL_MODE", "json"))
+    assistant_idle_minutes: int = field(default_factory=lambda: int(_env("ASSISTANT_IDLE_TTL_MINUTES", "20")))
+    assistant_absolute_minutes: int = field(default_factory=lambda: int(_env("ASSISTANT_ABSOLUTE_TTL_MINUTES", "60")))
+
     llm_mode: str = field(default_factory=lambda: _env("LLM_MODE", "auto").lower())
-    aigrid_api_key: str = field(default_factory=lambda: _env("AIGRID_API_KEY"))
-    aigrid_base_url: str = field(
-        default_factory=lambda: _env("AIGRID_BASE_URL", "https://app.ai-grid.io/v1")
+    openai_api_key: str = field(default_factory=lambda: _env("OPENAI_API_KEY"))
+    openai_base_url: str = field(
+        default_factory=lambda: _env("OPENAI_BASE_URL")
     )
-    aigrid_model: str = field(default_factory=lambda: _env("AIGRID_MODEL", "Qwen/Qwen3.8-27B"))
+    openai_model: str = field(default_factory=lambda: _env("OPENAI_MODEL"))
     local_llm_base_url: str = field(
         default_factory=lambda: _env("LOCAL_LLM_BASE_URL", "http://llm:8080/v1")
     )
@@ -59,6 +64,12 @@ class Settings:
     @property
     def migration_url(self):
         return self.migration_database_url or self.database_url
+
+    @property
+    def local_seed_enabled(self) -> bool:
+        return self.app_mode == "local" or (
+            self.app_mode == "demo" and self.assistant_enabled and bool(self.local_password)
+        )
 
     # Business limits.
     max_text_chars: int = 4000

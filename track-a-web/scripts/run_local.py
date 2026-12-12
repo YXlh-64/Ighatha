@@ -102,8 +102,8 @@ def main() -> None:
             MIGRATION_DATABASE_URL=url.render_as_string(),
             MIGRATE_ON_START="true",
             STATIC_DIR=str(STATIC),
-            APP_MODE="local",
-            LLM_MODE="off",
+            APP_MODE="demo" if settings.get("APP_MODE") == "demo" else "local",
+            LLM_MODE=settings.get("LLM_MODE", "off"),
         )
         if args.gateway_host:
             os.environ["SECURE_COOKIES"] = "true"

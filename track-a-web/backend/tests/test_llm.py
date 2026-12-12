@@ -1,6 +1,6 @@
 """Language adapter with a deterministic fake transport (no network). Verifies that malformed
 output, timeouts, missing credentials, embedded instructions and late responses can never create
-an operational record, and that local mode never sends AI Grid credentials."""
+an operational record, and that local mode never sends the configured provider credentials."""
 from __future__ import annotations
 
 import json
@@ -36,8 +36,8 @@ GOOD = {
 
 def settings(**kw) -> Settings:
     base = Settings()
-    return replace(base, **{"app_mode": "provider-check", "llm_mode": "aigrid", "aigrid_api_key": "test-key",
-                            "aigrid_base_url": "https://aigrid.test/v1", "llm_timeout_seconds": 1.0, **kw})
+    return replace(base, **{"app_mode": "provider-check", "llm_mode": "openai", "openai_api_key": "test-key",
+                            "openai_model": "test-model", "openai_base_url": "https://provider.test/v1", "llm_timeout_seconds": 1.0, **kw})
 
 
 class Recorder:
@@ -67,14 +67,14 @@ def db_counts():
 def test_valid_extraction_and_request_shape():
     rec = Recorder(chat("```json\n" + json.dumps(GOOD, ensure_ascii=False) + "\n```"))
     r = interpret(MIXED, transport=rec.transport(), settings=settings())
-    assert r.status == "suggested" and r.provider == "aigrid"
+    assert r.status == "suggested" and r.provider == "openai"
     assert [n.category for n in r.suggestion.needs] == ["shelter", "food", "transport"]
     assert r.suggestion.needs[0].quantity == 4 and r.suggestion.households == 2
     req = rec.requests[0]
-    assert str(req.url) == "https://aigrid.test/v1/chat/completions"
+    assert str(req.url) == "https://provider.test/v1/chat/completions"
     assert req.headers["Authorization"] == "Bearer test-key"
     body = json.loads(req.content)
-    assert body["model"] == "Qwen/Qwen3.8-27B" and body["stream"] is False
+    assert body["model"] == "test-model" and body["stream"] is False
     assert [m["role"] for m in body["messages"]] == ["system", "user"]
     assert body["messages"][1]["content"] == MIXED  # user message is the text only
 
@@ -109,14 +109,14 @@ def test_timeout_quota_auth_and_redirect_are_manual():
 
 def test_missing_credentials_or_off_makes_no_call():
     rec = Recorder(chat(json.dumps(GOOD)))
-    assert interpret(MIXED, transport=rec.transport(), settings=settings(aigrid_api_key="")).reason == "no_credentials"
+    assert interpret(MIXED, transport=rec.transport(), settings=settings(openai_api_key="")).reason == "no_credentials"
     assert interpret(MIXED, transport=rec.transport(), settings=settings(llm_mode="off")).reason == "disabled"
     assert interpret(MIXED, transport=rec.transport(), settings=settings(llm_mode="auto", app_mode="production")).reason == "disabled"
     assert interpret(MIXED, transport=rec.transport(), settings=settings(app_mode="production")).reason == "provider_disabled"
     assert rec.requests == []
 
 
-def test_local_mode_uses_schema_and_never_sends_aigrid_auth():
+def test_local_mode_uses_schema_and_never_sends_openai_auth():
     rec = Recorder(chat(json.dumps(GOOD, ensure_ascii=False)))
     s = settings(llm_mode="local", local_llm_base_url="http://llm.test:8080/v1")
     r = interpret(MIXED, transport=rec.transport(), settings=s)
@@ -127,7 +127,7 @@ def test_local_mode_uses_schema_and_never_sends_aigrid_auth():
     assert body["model"] == "relief-local" and "Schema" in body["messages"][0]["content"]
 
 
-def test_local_endpoint_down_gives_manual_and_zero_aigrid_traffic():
+def test_local_endpoint_down_gives_manual_and_zero_openai_traffic():
     hosts = []
 
     def down(req):

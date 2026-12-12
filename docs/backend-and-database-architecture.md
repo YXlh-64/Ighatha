@@ -209,7 +209,7 @@ A merge locks both records in sorted ID order, moves incident and member links t
 
 The public receipt has the form `CR-XXXXX-XXXXX` and contains no geographic or database identifiers. Missing default intake configuration produces `503 not_configured`. The source timestamp, server arrival time, location fix time and last operational update have different meanings. A position with stated accuracy of at most 100 metres is classified as precise by the location helper. A coarser fix, a described place and an unknown location remain distinct.
 
-**Optional interpretation.** [`adapters/llm.py`](../track-a-web/backend/app/adapters/llm.py) handles `POST /intake/preview`. It makes no operational database writes. It validates structured output and filters need evidence and reported receipts against the normalized input text. Disabled inference, missing configuration, provider errors, timeouts or malformed responses return manual entry. Local mode uses the configured compatible endpoint. AI Grid in `auto` or `aigrid` mode is gated by `APP_MODE=provider-check`, a configured key and HTTPS. With inference enabled, submitted preview text can reach that endpoint. User confirmation and submission remain separate steps.
+**Optional interpretation.** [`adapters/llm.py`](../track-a-web/backend/app/adapters/llm.py) handles `POST /intake/preview`. It makes no operational database writes. It validates structured output and filters need evidence and reported receipts against the normalized input text. Disabled inference, missing configuration, provider errors, timeouts or malformed responses return manual entry. Local mode uses the configured compatible endpoint. External intake interpretation in `auto` or `openai` mode is gated by `APP_MODE=provider-check`, a configured key and HTTPS. With inference enabled, submitted preview text can reach that endpoint. User confirmation and submission remain separate steps.
 
 ### Case review and ownership
 
@@ -595,9 +595,9 @@ For a normal restart from `track-a-web/` use `.venv/bin/python scripts/run_local
 | `ALLOWED_FRONTEND_ORIGINS` | Comma-separated exact origins. Omit for the same-origin bundle. |
 | `STATIC_DIR` | Built frontend directory. The default container path is `/app/static`. |
 | `RATE_LIMIT_ENABLED` | Enables the process-local limiter by default. |
-| `LLM_MODE`, `LLM_TIMEOUT_SECONDS` | Select preview provider policy and timeout, which defaults to 10 seconds. Native startup forces `off`. |
+| `LLM_MODE`, `LLM_TIMEOUT_SECONDS` | Select the configured model endpoint and timeout. Native startup reads the settings in the local .env file. |
 | `LOCAL_LLM_BASE_URL`, `LOCAL_LLM_MODEL` | Server-side local inference endpoint and model name. |
-| `AIGRID_BASE_URL`, `AIGRID_MODEL`, `AIGRID_API_KEY` | External provider settings restricted by the provider-check gate. |
+| `OPENAI_BASE_URL`, `OPENAI_MODEL`, `OPENAI_API_KEY` | OpenAI-compatible chat endpoint, model identifier, and server-side bearer credential. Public intake preview uses its own provider-check gate. |
 | `RELIEF_MESH_GROUP` | Path to provisioned gateway configuration. The private parts must stay outside the served bundle. |
 | `WABEL_PASSWORD`, `BROWSER_TEST_PASSWORD` | Separate initialization inputs for local and isolated browser-test accounts. |
 

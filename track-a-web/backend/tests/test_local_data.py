@@ -5,15 +5,18 @@ from dataclasses import replace
 import pytest
 from sqlalchemy import func, select
 
-from app import db, local_data, models
-from app.config import get_settings
+from app import bootstrap, db, local_data, models
+from app.config import get_settings, reset_settings
 from .conftest import PASSWORD
 
 
 @pytest.fixture
-def local_workspace(monkeypatch):
-    settings = replace(get_settings(), app_mode="local", local_password=PASSWORD)
-    monkeypatch.setattr(local_data, "get_settings", lambda: settings)
+def local_workspace(monkeypatch, request):
+    monkeypatch.setenv("APP_MODE", getattr(request, "param", "local"))
+    monkeypatch.setenv("WABEL_PASSWORD", PASSWORD)
+    reset_settings()
+    yield
+    reset_settings()
 
 
 def test_local_roles_and_inventory(local_workspace, api):
@@ -52,3 +55,16 @@ def test_reject_other_modes_and_populated_databases(monkeypatch):
         monkeypatch.setattr(local_data, "get_settings", lambda: settings)
         with pytest.raises(RuntimeError, match="empty local database"):
             local_data.seed_local(session)
+
+
+@pytest.mark.parametrize("local_workspace", ["demo"], indirect=True)
+def test_assistant_demo_bootstrap_can_restart(local_workspace, monkeypatch, api):
+    monkeypatch.setenv("ASSISTANT_ENABLED", "true")
+    monkeypatch.setenv("LLM_MODE", "auto")
+    reset_settings()
+    bootstrap.main()
+    donor_id = api("donor").me["user_id"]
+    bootstrap.main()
+    donor = api("donor")
+    assert donor.me["user_id"] == donor_id
+    assert donor.get("/assistant/capabilities?workspace=personal").json()["enabled"] is True

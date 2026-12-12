@@ -16,5 +16,5 @@ def test_internet_is_unreachable_but_database_works(api):
         with pytest.raises(OSError):
             socket.create_connection((host, port), timeout=3).close()
     with pytest.raises(OSError):
-        socket.getaddrinfo("app.ai-grid.io", 443)
+        socket.getaddrinfo("example.org", 443)
     assert api().get("/health").json()["database"] == "ok"

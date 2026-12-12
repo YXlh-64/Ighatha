@@ -6,11 +6,11 @@ import { useI18n } from '../i18n'
 import type { Item, Me, Org, WarehouseRow } from '../types'
 
 type Movement = {id:string; kind:string; item:string; item_ar:string; unit:string; quantity:number; at:string}
-export default function Warehouse({me,org}:{me:Me;org:string}) {
+export default function Warehouse({me,org,initialSite=""}:{me:Me;org:string;initialSite?:string}) {
   const {t,lang,fmtTime}=useI18n()
   const delegated=me.roles.includes('warehouse_manager')
   const stock=useLoad(s=>delegated?api.get<WarehouseRow[]>('/warehouses',undefined,s):Promise.resolve([]),[delegated])
-  const [site,setSite]=useState(''), [batch,setBatch]=useState(''), [offset,setOffset]=useState(0)
+  const [site,setSite]=useState(initialSite), [batch,setBatch]=useState(''), [offset,setOffset]=useState(0)
   const [action,setAction]=useState('receipt'), [qty,setQty]=useState(''), [reason,setReason]=useState('')
   const [busy,setBusy]=useState(false), [error,setError]=useState<unknown>()
   const pending=useRef({payload:'',key:''})

@@ -13,8 +13,9 @@ from sqlalchemy.exc import IntegrityError, OperationalError
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from .api import public, teams, households, logistics, review, donations, operations
-from .api import admin
+from .api import admin, assistant
 from .api import coordination
+from .assistant.state import lifespan as assistant_lifespan
 from .config import get_settings
 from .errors import AppError
 
@@ -39,6 +40,7 @@ def create_app() -> FastAPI:
     get_settings().validate_server()
     app = FastAPI(
         title="Connected Relief API",
+        lifespan=assistant_lifespan,
         version="1.0.0",
         openapi_url="/api/v1/openapi.json",
         docs_url=None,  # Swagger UI loads remote assets; the OpenAPI JSON is served locally instead.
@@ -48,7 +50,7 @@ def create_app() -> FastAPI:
     if get_settings().allowed_origins:
         from fastapi.middleware.cors import CORSMiddleware
         app.add_middleware(CORSMiddleware, allow_origins=list(get_settings().allowed_origins),
-                           allow_credentials=True, allow_methods=["GET","POST","PATCH","PUT"],
+                           allow_credentials=True, allow_methods=["GET","POST","PATCH","PUT","DELETE"],
                            allow_headers=["Content-Type","X-CSRF-Token","Idempotency-Key"])
 
     @app.middleware("http")
@@ -104,6 +106,7 @@ def create_app() -> FastAPI:
         return _error(500, "internal_error", "Something went wrong. Your input was not lost; retry.",
                       cid(request))
 
+    app.include_router(assistant.router, prefix="/api/v1")
     app.include_router(operations.router, prefix="/api/v1")
     app.include_router(donations.router, prefix="/api/v1")
     app.include_router(review.router, prefix="/api/v1")

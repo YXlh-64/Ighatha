@@ -90,6 +90,9 @@ def logout(request: Request, response: Response, p: Principal = Depends(principa
            db: Session = Depends(get_db)) -> dict[str, str]:
     with tx(db):
         auth_svc.logout(db, request.cookies.get(COOKIE))
+    from ..assistant import state
+    from ..security import token_hash
+    state.logout((p.user_id, token_hash(request.cookies[COOKIE])))
     response.delete_cookie(COOKIE, path="/")
     return {"status": "signed_out"}
 

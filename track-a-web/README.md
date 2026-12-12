@@ -7,6 +7,12 @@ Wabel connects households with local associations and field volunteers. Requests
 > The implementation brief (organizer requirements and our design decisions) is in
 > [docs/dashboard/README.md](docs/dashboard/README.md). All data in this repository is synthetic.
 
+## Signed-in web assistant
+
+Select the floating chat button at the bottom right of a signed-in workspace to open **Wabel assistant / مساعد وابل**. Type in the composer at the bottom of the page. Enter sends a message and Shift+Enter adds a line. The header switches the interface between English and Arabic. Type questions in any language. The model follows your wording and can answer conversational follow-ups. Ask about your contributions, missions or authorized operations from any workspace. The assistant starts with all records you can access. Name a warehouse or association in the chat to narrow the results, or describe goods to prefill a donation offer. Review the form before submitting. Server configuration, provider privacy and test results are in the [assistant implementation notes](../docs/implementation-status.md).
+
+The backend terminal prints `assistant.selection` as soon as the assistant chooses a tool. The `source` field identifies a model decision, retry, quick action, or replay. A direct answer shows `tool=none`. Match the turn ID to `assistant.turn_finished` for the outcome and elapsed milliseconds.
+
 ## Team submission checklist (the team owns the final submission)
 
 - [ ] 4–5 page solution document
@@ -97,7 +103,7 @@ The sidebar moves to the right for Arabic and the left for English. On a phone, 
 
 ### Suggested needs
 
-Manual submission works without a model. For a provider connectivity check using synthetic input, configure a server-side key in a separate environment and run the opt-in command in the tests section. The local launcher keeps external inference off.
+Manual submission works without a model. For a provider connectivity check using synthetic input, configure a server-side key in a separate environment and run the opt-in command in the tests section. For assistant chat, set `ASSISTANT_ENABLED=true`, `OPENAI_BASE_URL` (including the API version), `OPENAI_MODEL` and `OPENAI_API_KEY` in the server’s .env file, then restart the backend.
 
 ### Optional: private local model
 
@@ -108,7 +114,7 @@ docker compose --profile local-llm up -d
 docker compose up -d --force-recreate app
 ```
 
-The `llm` service is internal (port not published). Local mode never sends AI Grid credentials and has no failover.
+The `llm` service is internal (port not published). Local mode uses its own endpoint without the hosted credential and has no failover.
 
 ## 2. Follow a request
 
@@ -134,11 +140,11 @@ flowchart TD
       API --> Preview["adapters.llm.interpret(text): optional, zero writes"]
     end
     Services --> DB[("PostgreSQL: one transaction per mutation, row locks, constraints")]
-    Preview -. "explicit preview only" .-> AIGrid["AI Grid (provider check)"]
+    Preview -. "explicit preview only" .-> Provider["Configured model (provider check)"]
     Preview -. "LLM_MODE=local" .-> Llama["llama.cpp (internal Compose service)"]
 ```
 
-**Runtime boundary.** The browser only calls its own origin (enforced with `Content-Security-Policy: default-src 'self'`). Fonts, translations, styles, scripts and map data are bundled locally. The coordinator map uses Leaflet with [local geographic data](../design/README.md). Panning and zooming send no coordinates to an external tile provider. The FastAPI Swagger UI is disabled because it loads remote assets; the contract is served at `/api/v1/openapi.json` and exported to [protocol/openapi.json](protocol/openapi.json). The only permitted external call is an explicitly enabled AI Grid preview, which sends the request text only: never mesh payloads, stock, assignments or history.
+**Runtime boundary.** The browser only calls its own origin (enforced with `Content-Security-Policy: default-src 'self'`). Fonts, translations, styles, scripts and map data are bundled locally. The coordinator map uses Leaflet with [local geographic data](../design/README.md). Panning and zooming send no coordinates to an external tile provider. The FastAPI Swagger UI is disabled because it loads remote assets; the contract is served at `/api/v1/openapi.json` and exported to [protocol/openapi.json](protocol/openapi.json). The configured chat endpoint receives typed messages and recent conversation context. Intake extraction has its own provider-check gate. Workspace records stay on the server.
 
 ## 4. How it works
 
@@ -181,7 +187,7 @@ Constant stages are skipped. A deterministic **nearest-first baseline** (urgency
 
 ### Language adapter
 
-`adapters.llm.interpret(text)` supports `off | auto | aigrid | local`, with no failover. Requests go only to the configured destination, with redirects disabled, `trust_env=False` and a hard end-to-end deadline. Output is validated with strict Pydantic types (extra fields forbidden, bounded lengths, positive nullable counts), and suggestions whose evidence is not a verbatim phrase of the message are dropped. Missing key, quota, timeout or invalid JSON all return `status=manual`. A preview writes nothing. The coordinator confirms item, quantity, area and urgency before anything is allocated.
+`adapters.llm.interpret(text)` supports `off | auto | openai | local`, with no failover. Requests go only to the configured destination, with redirects disabled, `trust_env=False` and a hard end-to-end deadline. Output is validated with strict Pydantic types (extra fields forbidden, bounded lengths, positive nullable counts), and suggestions whose evidence is not a verbatim phrase of the message are dropped. Missing key, quota, timeout or invalid JSON all return `status=manual`. A preview writes nothing. The coordinator confirms item, quantity, area and urgency before anything is allocated.
 
 ## 5. Tests
 
@@ -191,7 +197,7 @@ The native verification on Manjaro built and linted the frontend, served the pub
 |---|---|
 | `docker compose run --rm app python -m pytest` | Backend tests (the offline, Android and Chromium tests require separate setup) against a disposable `relief_test` database (the application database is untouched), using real HTTP routes, Alembic migrations and PostgreSQL |
 | `docker compose -p relief-offline -f docker-compose.yml -f docker-compose.offline.yml run --rm -e EXPECT_OFFLINE=1 app python -m pytest` | Same suite on an internal-only network, plus a guard test proving internet egress fails |
-| `sh scripts/e2e.sh` | Playwright browser test (desktop and mobile) against a disposable stack on port 8001, model off |
+| `sh scripts/e2e.sh` | Playwright browser test (desktop and mobile) against a disposable stack on port 8001 with an internal model fixture |
 | `docker compose run --rm -e APP_MODE=provider-check app python -m app.check_extraction --live --synthetic-only` | **Opt-in** live model smoke test (6 synthetic cases). Run only when you choose to use your key. |
 
 Frontend (from `web/`): `npm ci`, `npm run lint`, `npm run typecheck`, `npm run build`, `npx playwright install chromium`, `npm run test:e2e` (expects a running stack; `scripts/e2e.sh` handles that).

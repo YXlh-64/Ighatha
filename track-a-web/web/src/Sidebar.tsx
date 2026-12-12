@@ -167,7 +167,8 @@ export default function Sidebar({ space, switcher, routes, path, params, open, c
       const element = document.getElementById(target)
       if (!element || !main.contains(element)) return
       observer.disconnect()
-      if (element instanceof HTMLDetailsElement) element.open = true
+      const details=element.closest("details")
+      if (details) details.open = true
       element.scrollIntoView({ block: 'start' })
       element.tabIndex = -1
       element.focus({ preventScroll: true })

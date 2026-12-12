@@ -4,15 +4,17 @@ import { Empty, ErrorBox, Field, Id, Loading, useLoad } from '../components'
 import { useI18n } from '../i18n'
 import type { Area, Item, Me, Org } from '../types'
 
+import type { WorkflowDraft } from '../assistant/types'
+
 interface Row {id:string;org_id:string; opaque_ref:string; household_size:number|null}
 interface History {assessments?:{reference:string;recorded_at:string;observation:string;accessibility:string|null;estimated_people:number|null}[];contact?:string;support?:string;remaining:{item:string;unit:string;quantity:number}[];members:{id:string;label:string;support:string}[];id:string;can_edit:boolean;verified_at:string|null;reference:string;version:number;delivered:{item:string;unit:string;quantity:number}[]}
 
-export default function Households({me}:{me:Me}) {
+export default function Households({me,draft,clearDraft}:{me:Me;draft:WorkflowDraft|null;clearDraft:()=>void}) {
   const {t,fmtNum,fmtTime,lang}=useI18n()
-  const [query,setQuery]=useState(''), [fid,setFid]=useState(''), [token,setToken]=useState('')
+  const [query,setQuery]=useState(''), [fid,setFid]=useState(draft?.household_id??''), [token,setToken]=useState('')
   const scopes = [...new Set([...me.coordinator_orgs,...me.field_orgs])]
   const scopedOrg=scopes.length===1?scopes[0]:''
-  const [size,setSize]=useState('1'), [org,setOrg]=useState(scopes[0])
+  const [size,setSize]=useState('1'), [org,setOrg]=useState(draft?.org_id && scopes.includes(draft.org_id) ? draft.org_id : scopes[0])
   const [shareOrg,setShareOrg]=useState('')
   const [qr,setQr]=useState<{image:string;token:string}|null>(null), [err,setErr]=useState<unknown>()
   const [busy,setBusy]=useState(false), [other,setOther]=useState(''), [reason,setReason]=useState('')
@@ -53,7 +55,7 @@ export default function Households({me}:{me:Me}) {
         <Field label={t('field.support')}><input name="support" maxLength={300}/></Field></details>
       <button disabled={busy}>{t('common.save')}</button>
     </form></div></div>
-    <Assessment key={org+fid} onSaved={detail.reload} org={org} rows={list.data?.filter(r=>r.org_id===org) ?? []} selected={list.data?.some(r=>r.id===fid && r.org_id===org)?fid:''}/>
+    <Assessment key={org+fid} draft={draft} onSaved={()=>{detail.reload();if(draft)clearDraft()}} org={org} rows={list.data?.filter(r=>r.org_id===org) ?? []} selected={list.data?.some(r=>r.id===fid && r.org_id===org)?fid:''}/>
     {h && <div className="card"><h2><Id>{h.reference}</Id></h2> {h.contact && <p>{t('org.contact')} · <bdi>{h.contact}</bdi></p>}
     {list.data?.some(r=>r.id===h.id && r.org_id===org) && <button onClick={assessment}>{t('space.follow')}</button>}
     {h.support && <p>{t('field.support')} · <bdi>{h.support}</bdi></p>}<h3>{t('family.history')}</h3>
@@ -84,13 +86,13 @@ export default function Households({me}:{me:Me}) {
   </section>
 }
 
-function Assessment({org,rows,selected,onSaved}:{org:string;rows:Row[];selected:string;onSaved:()=>void}) {
+function Assessment({org,rows,selected,onSaved,draft}:{draft:WorkflowDraft|null;org:string;rows:Row[];selected:string;onSaved:()=>void}) {
   const {t,lang}=useI18n()
   const areas=useLoad(s=>api.get<Area[]>('/areas',undefined,s),[])
   const items=useLoad(s=>api.get<Item[]>('/items',undefined,s),[])
   const [busy,setBusy]=useState(false),[error,setError]=useState<unknown>(),[receipt,setReceipt]=useState('')
   const [key,setKey]=useState(newId),[kind,setKind]=useState('goods')
-  return <details id="assessment" className="card"><summary>{t('field.title')}</summary><form key={selected} onSubmit={async e=>{
+  return <details id="assessment" open={draft ? true : undefined} className="card"><summary>{t('field.title')}</summary><form key={selected} onSubmit={async e=>{
     e.preventDefault();const form=e.currentTarget, f=new FormData(form)
     const product=items.data?.find(i=>i.id===f.get('product'))
     setBusy(true);setError(null)
@@ -105,7 +107,7 @@ function Assessment({org,rows,selected,onSaved}:{org:string;rows:Row[];selected:
       setReceipt(r.receipt_ref);setKey(newId());form.reset();setKind('goods');onSaved()
     } catch(err){setError(err)} finally{setBusy(false)}
   }}>
-    <Field label={t('field.household')}><select name="household" defaultValue={selected}><option value="">{t('field.area')}</option>
+    <Field label={t('field.household')}><select name="household" key={selected} defaultValue={selected || draft?.household_id || ''}><option value="">{t('field.area')}</option>
       {rows.map(r=><option key={r.id} value={r.id}>{r.opaque_ref}</option>)}</select></Field>
     <Field label={t('field.affectedArea')}><select required name="area"><option value="">—</option>{areas.data?.map(a=><option key={a.id} value={a.id}>{lang==='ar'?a.name_ar:a.name}</option>)}</select></Field>
     <Field label={t('field.people')}><input name="people" type="number" min={1} max={1000000}/></Field>
@@ -114,13 +116,13 @@ function Assessment({org,rows,selected,onSaved}:{org:string;rows:Row[];selected:
       <Field label={t('vol.lon')}><input type="number" name="lon" step="any" min={-180} max={180}/></Field>
       <Field label={t('field.fixTime')}><input type="datetime-local" name="observed"/></Field>
       <Field label={t('field.accuracy')}><input type="number" name="accuracy" min={0} max={100000} step="any"/></Field></details>
-    <Field label={t('field.observations')}><textarea name="observation" required maxLength={4000}/></Field>
+    <Field label={t('field.observations')}><textarea name="observation" defaultValue={draft?.evidence??''} required maxLength={4000}/></Field>
     <Field label={t('field.needType')}><select value={kind} onChange={e=>setKind(e.target.value)}>
       {['goods','service','observation'].map(k=><option key={k} value={k}>{t('field.'+k)}</option>)}</select></Field>
     {kind==='service' && <><Field label={t('req.category')}><select name="category">{['health','transport','shelter','other'].map(c=><option key={c} value={c}>{t('cat.'+c)}</option>)}</select></Field>
       <Field label={t('req.label')}><input name="service" required maxLength={300}/></Field></>}
-    {kind==='goods' && <><Field label={t('con.product')}><select required name="product"><option value="">—</option>{items.data?.map(i=><option key={i.id} value={i.id}>{lang==='ar'?i.name_ar:i.name} · {i.unit}</option>)}</select></Field>
-    <Field label={t('req.qty')}><input required name="quantity" type="number" min={1} max={1000000}/></Field></>}
+    {kind==='goods' && <><Field label={t('con.product')}><select required key={items.data?'loaded':'loading'} defaultValue={draft?.item_id??''} name="product"><option value="">—</option>{items.data?.map(i=><option key={i.id} value={i.id}>{lang==='ar'?i.name_ar:i.name} · {i.unit}</option>)}</select></Field>
+    <Field label={t('req.qty')}><input required name="quantity" defaultValue={draft?.quantity??''} type="number" min={1} max={1000000}/></Field></>}
     <button disabled={busy}>{t('field.save')}</button>{receipt && <p role="status">{t('common.saved')} · <Id>{receipt}</Id></p>}
     <ErrorBox error={error||areas.error||items.error}/>
   </form></details>

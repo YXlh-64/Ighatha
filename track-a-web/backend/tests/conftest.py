@@ -20,7 +20,7 @@ os.environ.update({
     "DATABASE_URL": TEST_URL,
     "APP_MODE": "test",
     "LLM_MODE": "off",
-    "AIGRID_API_KEY": "",
+    "OPENAI_API_KEY": "",
     "RATE_LIMIT_ENABLED": "false",
     "BROWSER_TEST_PASSWORD": "test-password-123",
     "SESSION_SECRET": "test-secret",
@@ -128,3 +128,21 @@ def new_submission(text_: str, area: str | None = None, needs=None) -> dict:
 
 
 ITEM = {k: str(did(f"item.{k}")) for k in ("water_kit", "blanket", "infant_milk", "water_bottle", "tent")}
+
+@pytest.fixture
+def assistant_model(monkeypatch):
+    import httpx
+    from app.assistant import provider
+    from .scripted_model import app as fixture_app
+
+    monkeypatch.setenv("OPENAI_BASE_URL", "https://model.test/v1")
+    monkeypatch.setenv("OPENAI_API_KEY", "synthetic-key")
+    monkeypatch.setenv("OPENAI_MODEL", "fixture-model")
+    original = provider.completion
+
+    async def request(*args, **kwargs):
+        if kwargs.get("transport") is None:
+            kwargs["transport"] = httpx.ASGITransport(app=fixture_app)
+        return await original(*args, **kwargs)
+
+    monkeypatch.setattr(provider, "completion", request)

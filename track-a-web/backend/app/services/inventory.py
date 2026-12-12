@@ -5,7 +5,7 @@ import uuid
 from datetime import timedelta
 from typing import Any
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from ..errors import AppError, conflict, invalid, not_found
@@ -34,11 +34,18 @@ from .ledger import lot_available, quantities_for
 # --------------------------------------------------------------------------- reads
 
 
-def list_items(db: Session) -> list[dict[str, Any]]:
+def list_items(db: Session, search: str | None = None) -> list[dict[str, Any]]:
+    query = select(Item)
+    if search is not None:
+        # Match the model's catalogue label against current names, product codes and categories.
+        document = func.concat_ws(" ", Item.name, Item.name_ar, func.replace(Item.code, "_", " "), Item.category)
+        query = query.where(func.to_tsvector("english", document).bool_op("@@")(
+            func.plainto_tsquery("english", search.replace("_", " "))
+        ))
     return [
         {"id": i.id, "code": i.code, "name": i.name, "name_ar": i.name_ar, "category": i.category,
          "unit": i.unit}
-        for i in db.execute(select(Item).order_by(Item.code)).scalars()
+        for i in db.scalars(query.order_by(Item.code))
     ]
 
 

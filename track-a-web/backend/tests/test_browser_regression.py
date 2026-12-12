@@ -17,10 +17,13 @@ from .helpers import ingest
 @pytest.mark.skipif(
     not os.getenv("RELIEF_WEB_REGRESSION"), reason="enable RELIEF_WEB_REGRESSION with a Chromium build"
 )
-@pytest.mark.parametrize("project", ["desktop", "operations", "mapping", "mobile"])
-def test_existing_browser_workflows(monkeypatch, project):
+@pytest.mark.parametrize("project", ["desktop", "operations", "mapping", "mobile", "assistant"])
+def test_existing_browser_workflows(monkeypatch, project, assistant_model):
     web = Path(__file__).resolve().parents[2] / "web"
     monkeypatch.setenv("STATIC_DIR", str(web / "dist"))
+    if project == "assistant":
+        monkeypatch.setenv("ASSISTANT_ENABLED", "true")
+        monkeypatch.setenv("LLM_MODE", "auto")
     reset_settings()
     for name in ("gw-A", "gw-B"):
         ingest("mesh_school_water.json", gateway=name, age_minutes=20)

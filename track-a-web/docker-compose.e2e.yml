@@ -1,11 +1,24 @@
-# Override for the browser test stack: model off (never calls a provider), separate project/volume.
+# Override for the browser test stack: internal scripted model, separate project/volume.
 services:
   db:
     environment:
       POSTGRES_DB: relief_test
+  model-fixture:
+    image: connected-relief-app:local
+    command: ["uvicorn", "tests.scripted_model:app", "--host", "0.0.0.0", "--port", "8080"]
+    healthcheck:
+      disable: true
   app:
+    depends_on:
+      model-fixture:
+        condition: service_started
     environment:
       DATABASE_URL: postgresql+psycopg://relief:${POSTGRES_PASSWORD}@db:5432/relief_test
       BROWSER_TEST_PASSWORD: ${BROWSER_TEST_PASSWORD:?run scripts/e2e.sh}
       APP_MODE: "browser-test"
-      LLM_MODE: "off"
+      LLM_MODE: "local"
+      LOCAL_LLM_BASE_URL: "http://model-fixture:8080/v1"
+      ASSISTANT_TOOL_MODE: "json"
+      ASSISTANT_ENABLED: "true"
+      OPENAI_API_KEY: ""
+      RATE_LIMIT_ENABLED: "false"

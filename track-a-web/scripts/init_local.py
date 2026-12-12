@@ -3,7 +3,7 @@
 
 - Creates .env from .env.example if missing; keeps every value you already set.
 - Generates only missing local secrets: POSTGRES_PASSWORD, SESSION_SECRET, WABEL_PASSWORD.
-- Never asks for, prints or transmits AIGRID_API_KEY. Uses only the Python standard library.
+- Never asks for, prints or transmits OPENAI_API_KEY. Uses only the Python standard library.
 """
 
 from __future__ import annotations
@@ -59,7 +59,7 @@ def main() -> int:
                 lines.append(f"{key}={value}")
             current[key] = value
             filled.append(key)
-    if current.get("APP_MODE") == "demo":
+    if current.get("APP_MODE") == "demo" and current.get("ASSISTANT_ENABLED") != "true":
         lines = ["APP_MODE=local" if line.startswith("APP_MODE=") else line for line in lines]
     ENV.write_text("\n".join(lines) + "\n", encoding="utf-8")
     try:

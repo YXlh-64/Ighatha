@@ -8,7 +8,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 from ..db import get_db
 from ..errors import not_found
-from ..models import FieldCustody, Lot, Organization, Warehouse
+from ..models import FieldCustody, Lot, Warehouse
 from ..schemas import Strict, TransferResult, TransferView, CustodyResult
 from ..services import logistics as service
 from ..services.auth import Principal
@@ -47,17 +47,7 @@ class BatchStatus(Strict):
 
 @router.get("/transfer-sites")
 def sites(p: Principal = Depends(principal), db: Session = Depends(get_db)):
-    p.require_stock()
-    return [
-        {"id": w.id, "name": w.name, "managed": w.id in p.warehouse_ids}
-        for w in db.scalars(
-            select(Warehouse)
-            .join(Organization)
-            .where(Organization.approved.is_(True))
-            .order_by(Warehouse.name)
-            .limit(100)
-        )
-    ]
+    return service.transfer_sites(db,p)
 
 
 @router.get("/transfers", response_model=list[TransferView])

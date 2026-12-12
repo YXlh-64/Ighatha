@@ -56,8 +56,9 @@ ACCOUNTS = {
 
 
 def seed_local(db: Session) -> bool:
-    if get_settings().app_mode != "local":
-        raise RuntimeError("Local data requires APP_MODE=local")
+    settings = get_settings()
+    if not settings.local_seed_enabled:
+        raise RuntimeError("Local data requires APP_MODE=local or a configured assistant demo.")
     if db.get(m.AppMeta, "wabel_local_v1"):
         return False
     # Never merge synthetic people, grants or transactions into an in-use database.
@@ -66,7 +67,7 @@ def seed_local(db: Session) -> bool:
         for model in (m.User, m.Organization, m.Area, m.Item, m.Incident, m.Warehouse)
     ):
         raise RuntimeError("Use an empty local database for Wabel. Existing records were left intact.")
-    password = get_settings().local_password
+    password = settings.local_password
     if not password:
         raise RuntimeError("Run scripts/init_local.py to configure local credentials.")
     now = m.utcnow()

@@ -1,8 +1,10 @@
-import { lazy, Suspense, useEffect, useState } from 'react'
+import { lazy, Suspense, useEffect, useRef, useState } from 'react'
 import { api, ApiError, setCsrf } from './api'
 import { Loading, Field, useLoad, ErrorBox, navigate, useHashRoute } from './components'
 import { useI18n } from './i18n'
 import Sidebar from './Sidebar'
+import AssistantPage, { AssistantLauncher } from './assistant/AssistantPage'
+import { destination, type DonationDraft, type WorkflowDraft } from './assistant/types'
 import Notifications from './pages/Notifications'
 import Contributions, { AssociationApplication } from './pages/Contributions'
 import Households from './pages/Households'
@@ -77,6 +79,7 @@ const spaces = {
 type Space = keyof typeof spaces
 
 const labels: Record<string, string> = {
+  '/assistant': 'assistant.title',
   '/operations': 'space.map',
   '/inbox': 'nav.inbox',
   '/resources': 'nav.resources',
@@ -127,10 +130,14 @@ function Workspace({
   logout: () => void
 }) {
   const { t } = useI18n()
+  const [handoff, setHandoff] = useState<{ draft: WorkflowDraft; scope: string } | null>(null)
+  const [draft, setDraft] = useState<DonationDraft | null>(null)
   const options = workspaces(me)
   const [chosen, setChosen] = useState<Space>(() => sessionStorage.getItem('space') as Space)
   const [association, setAssociation] = useState(() => sessionStorage.getItem('association') ?? '')
   const [menu, setMenu] = useState(false)
+  const assistantOrigin = useRef('')
+  const assistantOpen = path === '/assistant'
   const orgs = useLoad((s) => api.get<Org[]>('/organizations', undefined, s), [])
   const current = options.includes(chosen) ? chosen : options[0]
   const match = options.find((k) => paths(me, k).includes(path))
@@ -153,11 +160,31 @@ function Workspace({
             : []
   const org = scopes.length === 1 ? scopes[0] : scopes.includes(association) ? association : ''
   const orgName = (id: string) => orgs.data?.find((o) => o.id === id)?.name
+  const chatOrg = scopes.length > 1 ? org : ''
   const scoped = {
     ...me,
     coordinator_orgs: space === 'coordinator' ? (org ? [org] : me.coordinator_orgs) : [],
     field_orgs: space === 'field' ? (org ? [org] : me.field_orgs) : [],
   }
+  const grantKey = [
+    space,
+    org,
+    me.volunteer_id,
+    me.volunteer_status,
+    me.field_orgs,
+    me.coordinator_orgs,
+    me.warehouse_ids,
+    me.responder_skills,
+  ].join('|')
+  const work = handoff?.scope === grantKey ? handoff.draft : null
+  const formDraft = work && destination(work.target)?.split('?')[0] === path ? work : null
+  useEffect(() => {
+    if (!formDraft) return
+    return () => setHandoff((current) => (current?.draft.id === formDraft.id ? null : current))
+  }, [formDraft, path])
+  useEffect(() => {
+    if (path === '/personal') return () => setDraft(null)
+  }, [space, org, path])
   const stockAccess = org ? me.warehouse_orgs.includes(org) : me.warehouse_ids.length > 0
   const routes = paths(me, space).filter((route) => route !== '/transfers' || stockAccess)
   const home = routes[0]
@@ -177,9 +204,12 @@ function Workspace({
   }, [])
 
   function changeSpace(next: Space) {
+    setDraft(null)
+    setHandoff(null)
     setMenu(false)
     setAssociation('')
     sessionStorage.removeItem('association')
+    assistantOrigin.current = ''
     setChosen(next)
     navigate(spaces[next][0])
   }
@@ -191,7 +221,11 @@ function Workspace({
         <b>{t('space.' + space)}</b>
       </span>
       <ChevronsUpDown size={18} aria-hidden />
-      <select aria-label={t('space.label')} value={space} onChange={(e) => changeSpace(e.target.value as Space)}>
+      <select
+        aria-label={t('space.label')}
+        value={space}
+        onChange={(e) => changeSpace(e.target.value as Space)}
+      >
         {options.map((key) => (
           <option key={key} value={key}>
             {t('space.' + key)}
@@ -202,7 +236,33 @@ function Workspace({
   )
 
   let page: JSX.Element
-  if (path === '/request') page = <RequestHelp />
+  if (assistantOpen)
+    page = (
+      <AssistantPage
+        key={grantKey}
+        workspace={space}
+        org={chatOrg}
+        backHref={assistantOrigin.current || '#' + home}
+        onWorkflow={(next) => {
+          const route = destination(next.target)
+          if (!route) return
+          setHandoff({ draft: next, scope: grantKey })
+          const section = {
+            profile: 'profile',
+            availability: 'profile',
+            assessment: 'assessment',
+            report: 'mission-' + next.mission_id,
+            transfer: 'proposal',
+          }[next.kind]
+          navigate(route.split('?')[0], { section })
+        }}
+        onReview={(next) => {
+          setDraft(next)
+          navigate('/personal?section=offer')
+        }}
+      />
+    )
+  else if (path === '/request') page = <RequestHelp />
   else if (path === '/notifications') page = <Notifications />
   else if (incident && (me.coordinator_orgs.length || me.volunteer_id))
     page = <IncidentDetail key={path} id={path.split('/')[2]} me={me} />
@@ -217,14 +277,29 @@ function Workspace({
   else if (path === '/resources') page = <Resources org={org} canManageStock={stockAccess} />
   else if (path === '/coverage') page = <Coverage me={scoped} />
   else if (path === '/teams') page = <Teams me={scoped} />
-  else if (path === '/families') page = <Households me={scoped} />
+  else if (path === '/families')
+    page = (
+      <Households key={formDraft?.id} draft={formDraft} clearDraft={() => setHandoff(null)} me={scoped} />
+    )
   else if (path === '/admin') page = <Admin userId={me.user_id} />
-  else if (path === '/warehouse') page = <Warehouse me={scoped} org={org} />
-  else if (path === '/transfers') page = <Transfers org={org} />
+  else if (path === '/warehouse')
+    page = <Warehouse key={params.get('site')} initialSite={params.get('site') ?? ''} me={scoped} org={org} />
+  else if (path === '/transfers')
+    page = (
+      <Transfers
+        key={formDraft?.id}
+        draft={formDraft}
+        clearDraft={() => setHandoff(null)}
+        org={org}
+        site={params.get('site') ?? ''}
+      />
+    )
   else if (path === '/tasks' || path === '/emergency' || path === '/field')
     page = (
       <MyTasks
-        key={path}
+        key={path + (formDraft?.id ?? '')}
+        draft={formDraft}
+        clearDraft={() => setHandoff(null)}
         view={path === '/field' ? 'field' : path === '/emergency' ? 'emergency' : 'personal'}
         pending={!me.volunteer_id || (path === '/field' && !!org && org !== me.volunteer_org_id)}
       />
@@ -233,7 +308,9 @@ function Workspace({
   else
     page = (
       <Contributions
-        key={path + params.get('site') + params.get('queue')}
+        key={path + params.get('site') + params.get('queue') + params.get('record')}
+        draft={personal ? draft : null}
+        clearDraft={() => setDraft(null)}
         personal={personal}
         org={org}
         params={params}
@@ -252,6 +329,7 @@ function Workspace({
             aria-label={t('space.org')}
             value={org}
             onChange={(e) => {
+              setDraft(null)
               setAssociation(e.target.value)
               sessionStorage.setItem('association', e.target.value)
               if (incident || params.has('site')) navigate(home)
@@ -290,7 +368,7 @@ function Workspace({
           <Menu />
         </button>
       </header>
-      <div className="workspace">
+      <div className={assistantOpen ? 'workspace chat-workspace' : 'workspace'}>
         <Sidebar
           space={space}
           switcher={switcher}
@@ -300,10 +378,34 @@ function Workspace({
           open={menu}
           close={() => setMenu(false)}
         />
-        <main id="main" tabIndex={-1} key={space + org}>
+        <main
+          id="main"
+          tabIndex={-1}
+          key={space + org}
+          onChangeCapture={(e) => {
+            if (!assistantOpen && e.target instanceof HTMLElement && !e.target.closest('dialog')) {
+              const form = e.target.closest('form')
+              if (form) form.dataset.edited = 'true'
+            }
+          }}
+        >
           <ErrorBox error={orgs.error} onRetry={orgs.reload} />
-          {personal && me.volunteer_status === 'pending' && <PendingMembership onApproved={onUpdate} />}
+          {!assistantOpen && personal && me.volunteer_status === 'pending' && (
+            <PendingMembership onApproved={onUpdate} />
+          )}
           {page}
+          {!assistantOpen &&
+            (routes.includes(path) || path === '/notifications' || incident || path === '/request') && (
+              <AssistantLauncher
+                key={grantKey}
+                workspace={space}
+                org={chatOrg}
+                onOpen={() => {
+                  assistantOrigin.current = window.location.hash
+                }}
+                restoreFocus={assistantOrigin.current === window.location.hash}
+              />
+            )}
         </main>
       </div>
     </>
@@ -409,7 +511,9 @@ export default function App() {
   let page: JSX.Element
   if (!checked) page = <Loading />
   else if (me)
-    page = <Workspace key={me.user_id} me={me} path={path} params={params} onUpdate={update} logout={logout} />
+    page = (
+      <Workspace key={me.user_id} me={me} path={path} params={params} onUpdate={update} logout={logout} />
+    )
   else
     page = (
       <>
@@ -449,7 +553,9 @@ export default function App() {
           ) : (
             <Redirect
               to={
-                Object.keys(labels).includes(path) || path.startsWith('/incidents/') || path === '/notifications'
+                Object.keys(labels).includes(path) ||
+                path.startsWith('/incidents/') ||
+                path === '/notifications'
                   ? '/login'
                   : '/'
               }
